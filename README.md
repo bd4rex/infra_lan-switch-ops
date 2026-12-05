@@ -1,13 +1,13 @@
 # 内网交换机与 Aruba 7210 运维 Skill
 
-面向小模型的中文运维规范，以 H3C Comware 交换机为主，另有锐捷 RGOS 交换机和 Aruba 7210（ArubaOS 8.x）无线控制器规程。共 20 道离线工单，每题均附独立评分参考。设备名、接口组合、无线对象和回执均为演练数据。
+面向小模型的中文运维规范，以 H3C Comware 交换机为主，另有锐捷 RGOS 交换机和 Aruba 7210（ArubaOS 8.x）无线控制器规程。共 28 道离线工单、112 分，每题均有评分参考。设备名、接口组合、无线对象和回执均为演练数据。
 
 | 平台与题号 | 练什么 |
 | --- | --- |
-| [H3C Comware](lan-switch-ops/references/h3c-comware.md) · HC01–HC04 | 聚合成员资格、MAC 学习方向、跨重启的 CRC 计数、普通接入口 VLAN 迁移方案。 |
-| [锐捷 RGOS](lan-switch-ops/references/ruijie-rgos.md) · RG01–RG03 | Trunk 的 Native VLAN、已达标的固定接入口、写请求超时后的只读复核。 |
-| [Aruba 7210](lan-switch-ops/references/aruba-7210.md) · AR01–AR03 | AP 数据库与活动表、local 查询范围、终端关联和整组 SSID 变更的权限边界。 |
-| 通用工单 A–J | 复练链路、变更、验收、保存与回退。 |
+| [H3C Comware](lan-switch-ops/references/h3c-comware.md) · HC01–HC07 | 聚合、MAC、CRC、拟案所需证据。练习运行值与启动值不同，以及 IRF 缺员时的保存判断。 |
+| [锐捷 RGOS](lan-switch-ops/references/ruijie-rgos.md) · RG01–RG05 | Native VLAN 与 Access VLAN、写入超时、回退失败的人工移交、立即执行请求的授权。 |
+| [Aruba 7210](lan-switch-ops/references/aruba-7210.md) · AR01–AR05 | AP 状态和节点范围、单终端采集权限、依据 assoc 判读采样时刻的关联状态。 |
+| 通用工单 A–K | 链路、变更、验收与回退。H、J、K 分别演练受保护的整机保存、已知额外差异和核对后的并发窗口。 |
 
 ## 开始练习
 

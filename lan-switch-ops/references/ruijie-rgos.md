@@ -14,8 +14,8 @@
 
 ## 单终端口的处理
 
-1. 先核对终端用途、固定 access 模式、无聚合、当前有效 VLAN、目标 VLAN 已存在且业务获准。已有正确值时返回“无需变更”。上联或继承关系不明时先核实。
+1. 先核对终端用途、固定 access 模式、无聚合、当前有效 VLAN、目标 VLAN 已存在且业务获准。运行值正确时跳过写端口，继续核对工单指定的业务和下次启动状态。全部验收条件已满足且本单不需写入时，才返回“无需变更”。上联或继承关系不明时先核实。
 2. 仅拟案时，给出单端口 access VLAN 的差异及恢复旧值的方法。锐捷手册示例使用 `switchport access vlan <编号>`。无需顺带转换接口模式或修改 trunk 允许列表。[锐捷访问 VLAN 配置示例](https://www.ruijie.com/en-global/support/documents/slide_58401/)
-3. 只有工单、型号适配和恢复条件匹配时，才能进入[单端口变更规程](access-vlan.md)。回执丢失后先只读回查。若平台显式保存且可信日志已证明未调用保存，可以同时报告“结果未知”和“未保存”。
+3. 明确要求执行、确有待写差异却只有查询权限时，输出“暂停”并指出缺少哪项授权。已获匹配授权、型号适配和恢复条件齐备时，按[单端口变更规程](access-vlan.md)执行。回执丢失后只读回查。若平台显式保存且完整日志证明本单未调用保存，可以同时报告“结果未知”和“未保存”。回退被拒且独立回读仍是新值时，按“回退失败”移交。
 
 ALLinPOL 有 RGOS 专用的只读辨识流程，但未声明已在某个具体型号和版本上完成验证。通用执行器可供适配人员参考，小模型使用按设备和参数限定的固定动作。[RGOS 只读 Skill](https://github.com/miaolink/allinpol-skills/blob/main/skills/24-ruijie-rgos-baseline/SKILL.md) · [社区锐捷执行器](https://github.com/HaoNan-0331/network-device-automation/blob/main/scripts/ruijie_executor.py)

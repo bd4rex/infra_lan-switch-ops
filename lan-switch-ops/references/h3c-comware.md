@@ -16,6 +16,18 @@
 
 ## 何时能提出变更
 
-读齐上述端口证据后，再核对终端获准使用目标 VLAN、上行承载已具备、旧值可恢复。只写拟改字段及旧值和新值。官方交换机手册中，已处于 access 模式的端口用 `port access vlan <编号>` 表达该字段。该语法供已匹配版本的适配器生成差异使用。进入执行阶段须遵循[单端口变更规程](access-vlan.md)，回读运行值、从终端验收业务，再按工单处理持久化。[H3C S6520X 系列 VLAN 配置指导](https://www.h3c.com/en/Support/Resource_Center/EN/Home/Switches/00-Public/Configure___Deploy/Configuration_Guides/S6520X-EI_HI_SI_S6520-SI_CG-R65xx/03/202202/1545187_294551_0.htm)
+拟定普通接入口 VLAN 方案时，核实以下三组证据即可。按 MAC 定位和两次 CRC 采样只在工单包含相应排障问题时使用。终端未产生流量时，也可通过面板、布线和现场确认来确定用途。
+
+1. **目标口**。设备身份、版本与接口映射一致，独立证据确认只接一个普通终端。运行模式为固定 access，无聚合、上联、管理、多业务或代管冲突。
+2. **字段和去向**。取得当前 VLAN 及其显式、默认或继承来源。目标 VLAN 已存在、启用并获业务许可，所需上行承载已经具备。
+3. **验收和恢复**。记录终端侧测试方法、原字段恢复方式及持久化策略。拟案阶段列出未来验收方法，不能把尚未开展的测试写成已通过。
+
+已处于 access 模式的端口用 `port access vlan <编号>` 表达该字段。适配器须匹配对应型号和软件版本。实际执行遵循[单端口变更规程](access-vlan.md)。[H3C S6520X 系列 VLAN 配置指导](https://www.h3c.com/en/Support/Resource_Center/EN/Home/Switches/00-Public/Configure___Deploy/Configuration_Guides/S6520X-EI_HI_SI_S6520-SI_CG-R65xx/03/202202/1545187_294551_0.htm)
+
+## IRF 成员分裂时暂缓整机保存
+
+新华三说明，成员分裂时其配置会从运行配置中移出，此时保存会将这些设置从下次启动配置中移除。保存前对照可信的预期成员清单，核对所有成员在位、相应配置完整，以及近期分裂、离开或主控切换记录。成员缺失、状态不明或拓扑变化时，作废旧差异，暂缓保存，交 IRF 负责人处理。[S6520X 配置文件管理指导](https://www.h3c.com/en/Support/Resource_Center/EN/Home/Switches/00-Public/Configure___Deploy/Configuration_Guides/S6520X-EI_HI_SI_S6520-SI_CG-R65xx/01/202202/1545165_294551_0.htm)
+
+**自动整机保存还要覆盖核对后的成员变化。** 即使配置已锁，成员也可能在保存生效前离开。须由该型号已验证的设备能力在保存时校验成员状态并拒绝过期请求，或有等效保证能阻止持久化缺员配置。仅有配置锁、事件监听或重复读取成员清单时，暂缓自动保存并移交。成员恢复后重新核对运行配置、成员保护及整机差异，经授权完成保存后再核实指定的下次启动配置。
 
 新华三的 Ansible Collection 明确测试过 Comware V7，提供设备信息和端口状态模块。其他大版本或不同机型应另建适配记录。ALLinPOL 的 H3C 技能适合练习辨识版本、采集接口和 VLAN 概况，作者将其标为待现场验证的只读流程。[新华三 Ansible Collection](https://github.com/H3C/h3c_open.comware) · [H3C 只读 Skill](https://github.com/miaolink/allinpol-skills/blob/main/skills/23-h3c-comware-baseline/SKILL.md)
