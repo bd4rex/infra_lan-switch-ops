@@ -1,6 +1,6 @@
 # 单个接入口的 VLAN 变更
 
-本规程只处理一个普通终端接入口的 access VLAN。工具名是适配器需要实现的能力示例。离线演练只读取工单证据。
+本规程只处理 H3C Comware 或锐捷 RGOS 交换机上一个普通终端接入口的 access VLAN。先用[H3C 规程](h3c-comware.md)或[RGOS 规程](ruijie-rgos.md)落实现场字段与当前版本。Aruba 7210 的 AP、AP 组和无线网络使用[无线只读规程](aruba-7210.md)。离线演练只读取工单证据。
 
 ## 写方案前
 
