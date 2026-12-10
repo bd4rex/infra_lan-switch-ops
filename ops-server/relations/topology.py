@@ -78,7 +78,7 @@ def compose(infra, leaves, state, when, conflict, gateways, importance=None):
                                     fdb=saved.get("fdb",{}).get("status","unavailable"),
                                     fdbReason=saved.get("fdb",{}).get("reason",""),
                                     observedAt=source.get("observedAt")))
-    observations=[];transits=set()
+    observations=[];transits=set();port_peers=defaultdict(set)
     for target in infra:
         i=managed_id(target); src=nodes[i]
         for peer in state.get(i,{}).get("lldp",{}).get("peers",[]):
@@ -99,8 +99,16 @@ def compose(infra, leaves, state, when, conflict, gateways, importance=None):
             b=peer["remotePort"] or "对端端口未通告"
             observations.append(dict(a=i,b=j,aPort=a,bPort=b,ap=port_key(peer["localPortId"]),
                                      bp=port_key(peer["remotePortId"]),seenAt=seen,current=fresh,basis=basis))
-            if fresh and peer["localPort"] and (nodes[j]["category"]=="基础设备" or peer["kind"] in ("桥接设备","路由设备","无线 AP")):
-                transits.add((i,port_key(peer["localPort"])))
+            if fresh and peer["localPort"]:
+                lp=(i,port_key(peer["localPort"]))
+                port_peers[lp].add(j)
+                if nodes[j]["category"]=="基础设备" or peer["kind"] in ("桥接设备","路由设备","无线 AP"):
+                    transits.add(lp)
+            # A one-sided LLDP advertisement still identifies the remote infrastructure port.
+            if fresh and nodes[j]["category"]=="基础设备" and peer["remotePortId"]:
+                rp=(j,port_key(peer["remotePortId"]))
+                port_peers[rp].add(i)
+                transits.add(rp)
     edges=[]; observed=set()
     reverse={(e["a"],e["b"],e["ap"],e["bp"]):e["seenAt"] for e in observations if e["current"] and e["ap"] and e["bp"] and e["basis"]=="机箱标识"}
     for e in observations:
@@ -115,6 +123,12 @@ def compose(infra, leaves, state, when, conflict, gateways, importance=None):
                           confidence="双方端口互证" if both else "单端邻居通告",observers=[a,b] if both else [a],
                           alsoAt=reverse.get((b,a,bp,ap)) if both else None,
                           methods=["SNMP / LLDP-MIB",e["basis"]],seenAt=e["seenAt"],current=e["current"],transit=False))
+    occupants=defaultdict(set)
+    for device in infra:
+        sid=managed_id(device)
+        for hit in state.get(sid,{}).get("fdb",{}).get("rows",[]):
+            if hit.get("cycle",hit["seenAt"])==when:
+                occupants[sid,hit["bridgePort"]].add(hit["target"])
     for target in infra:
         i=managed_id(target)
         for hit in state.get(i,{}).get("fdb",{}).get("rows",[]):
@@ -122,11 +136,15 @@ def compose(infra, leaves, state, when, conflict, gateways, importance=None):
             if j not in nodes:continue
             if j in conflict and hit.get("cycle",hit["seenAt"])==when:continue
             p=hit["port"];transit=(i,port_key(p)) in transits or any(x in p.lower() for x in ("aggregation","port-channel","bagg","ragg","trunk","aggregate","trk"))
-            candidate=bool(p) and nodes[i]["tier"]==2 and not transit and j not in conflict
+            others_on_port=port_peers.get((i,port_key(p)),set())-{j}
+            # Another identified LLDP peer or several registered MAC identities make a shared direction.
+            shared=len(occupants[i,hit["bridgePort"]])>1 or bool(others_on_port)
+            candidate=bool(p) and nodes[i]["tier"]==2 and not transit and not shared and j not in conflict
             methods=[*hit.get("identityMethods",[]),hit["method"]+" 动态 MAC 表","BRIDGE-MIB / IF-MIB 端口映射" if p else "网桥端口号，接口映射缺失"]
             edges.append(dict(a=i,b=j,aPort=p or ("桥端口 "+str(hit["bridgePort"])+"（接口待映射）"),
-                              bPort="终端侧接口待确认",kind="fdb",upper="a",methods=methods,
-                              confidence="接入口候选" if candidate else "转发路径可见",transit=bool(transit),
+                              bPort="终端侧接口待确认",kind="fdb",upper="a" if candidate else "unknown",methods=methods,
+                              confidence="接入口候选" if candidate else ("设备互联口可见" if transit else "共享下游方向" if shared else "转发路径可见"),
+                              transit=bool(transit),shared=bool(shared),via=sorted(others_on_port),
                               seenAt=hit["seenAt"],current=hit.get("cycle",hit["seenAt"])==when,vlan=hit.get("vlan"),candidate=candidate))
     candidates=defaultdict(set)
     for e in edges:
@@ -143,4 +161,4 @@ def compose(infra, leaves, state, when, conflict, gateways, importance=None):
                             lldp=count(lambda e:e["kind"]=="lldp" and e["current"]),
                             reciprocal=count(lambda e:e["confidence"]=="双方端口互证" and e["current"]),
                             fdb=count(lambda e:e["kind"]=="fdb" and e["current"]),
-                            located=len(candidates), conflicts=len(conflict)))
+                            located=len(candidates),fdbVisibleDevices=len({e["b"] for e in edges if e["kind"]=="fdb" and e["current"]}),conflicts=len(conflict)))

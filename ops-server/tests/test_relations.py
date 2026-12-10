@@ -81,6 +81,21 @@ class RelationsTest(unittest.TestCase):
         self.assertTrue(e["transit"]);self.assertFalse(e["candidate"]);self.assertEqual(model["counts"]["located"],0)
         self.assertEqual(next(n for n in model["nodes"] if n["id"]==p)["importanceBasis"],"按角色建议")
 
+    def test_reverse_only_neighbor_excludes_uplink_and_several_macs_exclude_shared_port(self):
+        a,b,p=map(ev.managed_id,(A,B,P))
+        other=dict(P,n="LAB-P2",ip="192.0.2.22");p2=ev.managed_id(other)
+        def hit(target,port,num):
+            return dict(target=target,bridgePort=num,ifIndex=num,port=port,vlan=7,method="Q-BRIDGE-MIB",identityMethods=["ARP"],seenAt=T)
+        cache={a:{"lldp":{"peers":[peer("GE1/0/1","GE1/0/50",B["n"],"4:bb")]}},
+               b:{"lldp":{"chassis":"4:bb","peers":[]},"fdb":{"rows":[hit(p,"GE1/0/50",50),hit(p,"GE1/0/8",8),hit(p2,"GE1/0/8",8)]}}}
+        result=compose([A,B],[P,other],cache,T,set(),[])
+        edges=[e for e in result["edges"] if e["kind"]=="fdb"]
+        self.assertFalse(any(e["candidate"] for e in edges))
+        upstream=next(e for e in edges if e["aPort"]=="GE1/0/50")
+        self.assertEqual(upstream["via"],[a]);self.assertTrue(upstream["transit"])
+        self.assertTrue(all(e["shared"] for e in edges if e["aPort"]=="GE1/0/8"))
+        self.assertEqual(result["counts"]["fdbVisibleDevices"],2)
+
     def test_bulk_fallback_is_getnext_and_reports_partial_progress(self):
         calls=[]
         reader=Reader("192.0.2.1","example");root=(1,3,6,1)

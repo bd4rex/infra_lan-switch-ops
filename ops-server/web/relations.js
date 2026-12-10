@@ -50,7 +50,10 @@ function parentEdges(id){
 }
 function peer(id,e){return e.a===id?e.b:e.a;}
 function direction(id,e){
-  if(e.kind==='fdb')return e.a===id?'下游方向可见':'上游观察端';
+  if(e.kind==='fdb'){
+    if(!e.candidate)return e.a===id?'从此口方向可见':'转发观察点';
+    return e.a===id?'下游接入口候选':'上游接入口候选';
+  }
   if(e.upper==='peer')return '同层邻居';
   if(e.upper==='unknown')return '邻居 · 层级待确认';
   return e[e.upper]===id?'下层邻居':'上层邻居';
@@ -65,7 +68,27 @@ function renderPaths(id){
     for(const e of choices)visit(peer(at,e),[...nodes,peer(at,e)],[...edges,e]);
   }
   visit(id,[id],[]);
-  if(!found.length){root.append(make('p',vm.nodes.get(id).tier===0?'已到登记核心层。':'本轮缺少能确定上层方向的证据。已看到的邻居与转发路径列在下表。'));return;}
+  if(!found.length){
+    const flow=(vm.adj.get(id)||[]).filter(e=>fresh(e)&&e.kind==='fdb'&&e.b===id);
+    const observed=new Set(flow.map(e=>e.a)), limits=[];
+    for(const e of flow){
+      const hops=e.via||[];
+      if(!hops.length)limits.push([e,null]);
+      else for(const next of hops)if(!observed.has(next))limits.push([e,next]);
+    }
+    if(flow.length){
+      root.append(make('p','外设的直属上层待确认。下面列出转发表在本轮可追到的观察边界。'));
+      for(const [edge,hop] of limits.slice(0,6)){
+        const div=make('div',undefined,'route');div.append(deviceLink(edge.a),make('span',edge.aPort+' →','relation'));
+        if(hop)div.append(deviceLink(hop),make('small','该邻居没有同轮可继续追踪的外设学习记录。','subtle'));
+        else div.append(make('small','此端口方向可见，下一跳未识别。','subtle'));
+        root.append(div);
+      }
+      if(!limits.length)root.append(make('small','记录落在已知互联之间，末端边界尚未辨明。','subtle'));
+      if(limits.length>6)root.append(make('small','先列六个观察边界，其余可在端口表检查。','subtle'));
+    }else root.append(make('p',vm.nodes.get(id).tier===0?'已到登记核心层。':'本轮缺少能确定上层方向的证据。已看到的邻居与转发路径列在下表。'));
+    return;
+  }
   for(const path of found){
     const div=make('div',undefined,'route');
     for(let i=path.nodes.length-1;i>=0;i--){
@@ -102,6 +125,9 @@ function renderObject(){
     const summary=make('td');summary.append(make('span',e.confidence,'badge'+(e.kind==='fdb'?' warn':'')),make('small',e.methods.join(' · ')));
     const observers=(e.observers||[e.a]).map(i=>vm.nodes.get(i)?.name).filter(Boolean);
     summary.append(make('small','证据源 '+observers.join('、')+(e.kind==='fdb'?' · VLAN '+(e.vlan??'未核'):'')));
+    if(e.via?.length){
+      const hop=make('small','该口通向 ');for(const id of e.via)hop.append(deviceLink(id));summary.append(hop);
+    }
     const date=make('td',when(e.seenAt));date.append(make('small',fresh(e)?'本轮取得':'历史留存'));if(e.alsoAt)date.append(make('small','另一端 '+when(e.alsoAt)));
     row.append(make('td',direction(n.id,e)),make('td',mine?e.aPort:e.bPort),other,summary,date);tb.append(row);
   }
@@ -110,7 +136,7 @@ function renderObject(){
 function stats(d){
   const c=d.counts||{},x=$('stats');x.replaceChildren();
   for(const [label,field] of [['登记外设','enrolled'],['被动发现的邻居标识','neighbors'],['双方端口互证的链路','reciprocal'],['有接入口候选的外设','located']]){
-    const tile=make('div',undefined,'stat');tile.append(make('span',label),make('b',Number.isInteger(c[field])?String(c[field]):'—'));x.append(tile);
+    const tile=make('div',undefined,'stat');tile.append(make('span',label),make('b',Number.isInteger(c[field])?String(c[field]):'—'));if(field==='located'&&Number.isInteger(c.fdbVisibleDevices))tile.append(make('small','转发表中可见 '+c.fdbVisibleDevices+' 个登记外设','subtle'));x.append(tile);
   }
 }
 function renderCoverage(d){
