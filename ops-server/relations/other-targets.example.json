@@ -1,0 +1,10 @@
+[
+  {
+    "n": "LAB-PRINTER",
+    "ip": "192.0.2.21",
+    "role": "打印设备",
+    "vendor": "示例厂商",
+    "scope": "default",
+    "importance": "一般"
+  }
+]

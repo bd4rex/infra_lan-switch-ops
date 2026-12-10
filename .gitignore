@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+/ops-server/collector/targets.json
+/ops-server/collector/.snmp-community
+/ops-server/relations/site.json
+/ops-server/relations/site/
+/ops-server/relations/state/
+/ops-server/web/data/
+/ops-server/web/topo.json
+/ops-server/web/overview.html
+/ops-server/reports/

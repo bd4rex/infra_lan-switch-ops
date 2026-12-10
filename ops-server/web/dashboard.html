@@ -1,0 +1,836 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>内网运维平台</title>
+<style>
+  :root{
+    --bg:#0b0f14; --panel:#121820; --line:#243040; --line2:#314054;
+    --text:#eef3f8; --muted:#a7b4c2; --dim:#7d8a99;
+    --accent:#63a8ff; --ok:#43cf7d; --warn:#ecc257; --bad:#ff8a80;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font-family:"PingFang SC","Microsoft YaHei","Hiragino Sans GB",system-ui,-apple-system,sans-serif;
+    font-size:15px;line-height:1.7;-webkit-font-smoothing:antialiased}
+  a{color:var(--accent)}
+  /* 顶栏 */
+  .topbar{position:sticky;top:0;z-index:50;background:linear-gradient(180deg,#101923 0%,#0d1319 100%);
+    border-bottom:1px solid var(--line);padding:0}
+  .tb-in{max-width:1220px;margin:0 auto;padding:12px 28px 0}
+  .tb-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  .brand{font-size:17px;font-weight:700;letter-spacing:.4px}
+  .brand span{color:var(--accent)}
+  .pills{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
+  .pill{font-size:12.5px;padding:4px 11px;border-radius:16px;border:1px solid var(--line2);
+    background:var(--panel);color:var(--muted);white-space:nowrap}
+  .pill b{color:var(--text);font-weight:600}
+  .pill.ok{border-color:rgba(67,207,125,.5)} .pill.ok b{color:var(--ok)}
+  .pill.warn{border-color:rgba(236,194,87,.5)} .pill.warn b{color:var(--warn)}
+  .pill.bad{border-color:rgba(255,138,128,.5)} .pill.bad b{color:var(--bad)}
+  nav{display:flex;gap:2px;margin-top:10px;flex-wrap:wrap;justify-content:center}
+  nav a{font-size:13.5px;color:var(--muted);text-decoration:none;padding:7px 14px;
+    border:1px solid transparent;border-bottom:none;border-radius:8px 8px 0 0}
+  nav a.on{color:var(--text);background:var(--bg);border-color:var(--line)}
+  nav a:hover{color:var(--text)}
+  main{max-width:1220px;margin:0 auto;padding:20px 28px 70px}
+  section.view{display:none}
+  section.view.on{display:block}
+  .sec{margin-bottom:26px}
+  h2{font-size:15px;font-weight:600;margin:0 0 12px;display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+  h2::before{content:"";width:3px;height:15px;background:var(--accent);border-radius:2px}
+  h2 .hint{font-weight:400;font-size:12.5px;color:var(--dim)}
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+  .kpi{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:13px 15px}
+  .kpi .v{font-size:23px;font-weight:600;line-height:1.2;font-variant-numeric:tabular-nums}
+  .kpi .l{font-size:12.5px;color:var(--muted);margin-top:3px}
+  .kpi .x{font-size:11.5px;color:var(--dim);margin-top:5px}
+  .kpi.ok .v{color:var(--ok)} .kpi.warn .v{color:var(--warn)} .kpi.bad .v{color:var(--bad)}
+  .alerts{display:flex;gap:8px;flex-wrap:wrap}
+  .al{font-size:13px;padding:6px 12px;border-radius:8px;border:1px solid var(--line2);background:var(--panel)}
+  .al.bad{color:#ff9f97;border-color:rgba(255,138,128,.5);background:rgba(255,138,128,.10)}
+  .al.warn{color:#ecc257;border-color:rgba(236,194,87,.45);background:rgba(236,194,87,.07)}
+  .al.ok{color:#63dd97;border-color:rgba(67,207,125,.45);background:rgba(67,207,125,.10)}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+  .pick{display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+  .pick label{font-size:13px;color:var(--muted)}
+  select,.pick input:not([type=checkbox]){background:#171f29;border:1px solid var(--line2);color:var(--text);border-radius:7px;
+    padding:7px 10px;font-size:13.5px;font-family:inherit;outline:none}
+  #q{width:240px}
+  .tbl{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow-x:auto}
+  .tbl.scroll{max-height:560px;overflow:auto}
+  table{width:100%;border-collapse:collapse;font-size:14.5px}
+  th{color:var(--muted);font-weight:600;font-size:13px;text-align:left;padding:10px 11px;
+    border-bottom:1px solid var(--line2);white-space:nowrap;background:#101822;position:sticky;top:0}
+  td{padding:9px 11px;border-bottom:1px solid #1d2634;white-space:nowrap;font-variant-numeric:tabular-nums}
+  tbody tr:nth-child(even){background:rgba(255,255,255,.014)}
+  .num{text-align:right}
+  .mono{font-family:Consolas,"SF Mono",Menlo,monospace;font-size:14px}
+  .tag{display:inline-block;font-size:13px;padding:2px 8px;border-radius:4px;border:1px solid var(--line2);
+    background:#1d2733;color:var(--muted)}
+  .tag.up{color:#63dd97;border-color:rgba(67,207,125,.5);background:rgba(67,207,125,.12)}
+  .tag.off{color:#ff9f97;border-color:rgba(255,138,128,.5);background:rgba(255,138,128,.12)}
+  .tag.warn{color:#ecc257;border-color:rgba(236,194,87,.5);background:rgba(236,194,87,.10)}
+  .d0{color:var(--dim)} .dp{color:var(--warn);font-weight:600} .dn{color:var(--ok)}
+  .note{font-size:13px;color:var(--muted);line-height:1.85}
+  a.dev{color:var(--accent);text-decoration:none;cursor:pointer}
+  a.dev:hover{text-decoration:underline}
+  .topo-wrap{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 4px 2px;overflow-x:auto}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--dim);padding:4px 14px 8px}
+  .legend i{width:9px;height:9px;border-radius:2px;display:inline-block;margin-right:5px}
+  svg text{font-family:inherit}
+  .cluster{cursor:pointer}
+  .cluster:hover rect{filter:brightness(1.25)}
+  .panelTitle{font-size:14px;font-weight:600;color:#bfd8f7;margin:4px 0 8px}
+  /* 设备抽屉 */
+  #mask{position:fixed;inset:0;background:rgba(0,0,0,.5);opacity:0;pointer-events:none;transition:.18s;z-index:60}
+  #mask.on{opacity:1;pointer-events:auto}
+  #drawer{position:fixed;top:0;right:0;height:100%;width:560px;max-width:92vw;background:#0f141b;
+    border-left:1px solid var(--line2);transform:translateX(100%);transition:.22s;z-index:70;overflow:auto}
+  #drawer.on{transform:none}
+  .dh{padding:16px 18px 12px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:flex-start}
+  .dh .x{margin-left:auto;background:none;border:none;color:var(--dim);font-size:20px;cursor:pointer}
+  .dg{display:grid;grid-template-columns:repeat(2,1fr);gap:10px 12px;margin:14px 16px}
+  .dg div{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:9px 12px}
+  .dg .k{font-size:11.5px;color:var(--dim)} .dg .v{font-size:13.5px;margin-top:2px}
+  .spark{width:100%;height:120px}
+  .foot{margin-top:24px;padding-top:14px;border-top:1px solid var(--line);font-size:12.2px;color:var(--dim);line-height:1.9}
+  /* 可点击告警条 */
+  .al.link{cursor:pointer}
+  .al.link:hover{filter:brightness(1.15)}
+  /* 可排序表头 */
+  th.sortable{cursor:pointer;user-select:none}
+  th.sortable:hover{color:var(--text)}
+  /* 事件工具行 / 小按钮 */
+  .chk{display:flex;align-items:center;gap:5px;font-size:13px;color:var(--muted);cursor:pointer;white-space:nowrap}
+  .miniBtn{background:#171f29;border:1px solid var(--line2);color:var(--text);border-radius:7px;
+    padding:6px 14px;font-size:13px;cursor:pointer;font-family:inherit}
+  .miniBtn:hover{border-color:var(--accent)}
+  /* 楼栋面板头 */
+  .panelHead{display:flex;align-items:center;margin:0 0 10px}
+  .panelHead .panelTitle{margin:0}
+  .panelHead .x{margin-left:auto;background:none;border:1px solid var(--line2);border-radius:6px;
+    color:var(--dim);font-size:15px;cursor:pointer;padding:1px 9px;font-family:inherit}
+  .panelHead .x:hover{color:var(--text);border-color:var(--accent)}
+  /* 抽屉导航 */
+  .dnav{display:flex;gap:6px}
+  .dnav button{background:#171f29;border:1px solid var(--line2);color:var(--muted);border-radius:6px;
+    font-size:12.5px;padding:4px 10px;cursor:pointer;font-family:inherit}
+  .dnav button:hover{color:var(--text);border-color:var(--accent)}
+  @media(max-width:820px){
+    .tb-in{padding:10px 14px 0} main{padding:16px 12px 56px}
+    #q{width:100%}
+    .kpis{grid-template-columns:repeat(2,1fr)}
+    .tbl table{min-width:640px}
+    th,td{padding:8px 9px}
+    .topo-wrap svg{min-width:900px}
+    #drawer{width:100vw}
+  }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+ <div class="tb-in">
+  <div class="tb-row">
+    <div class="brand">内网运维平台 <span>· 校园网</span></div>
+    <div class="pills" id="pills"></div>
+  </div>
+  <nav id="nav">
+    <a href="#overview" data-v="overview">总览 · 拓扑</a>
+    <a href="#events" data-v="events">事件</a>
+    <a href="#devices" data-v="devices">设备</a>
+    <a href="other-devices.html">其他设备 · 关联</a>
+    <a href="#compare" data-v="compare">对比</a>
+    <a href="#history" data-v="history">历史</a>
+    <a href="#about" data-v="about">说明</a>
+  </nav>
+ </div>
+</div>
+
+<main>
+
+<!-- ============ 总览 ============ -->
+<section class="view" id="v-overview">
+  <div class="sec">
+    <div class="alerts" id="alerts"></div>
+  </div>
+  <div class="sec"><div class="kpis" id="kpis"></div></div>
+  <div class="sec">
+    <h2>网络拓扑 <span class="hint">按最近两份快照着色；点击楼栋展开成员；连续两轮异常才升级为告警</span></h2>
+    <div class="topo-wrap"><div id="topo"></div>
+      <div class="legend">
+        <span><i style="background:#43cf7d"></i>正常</span>
+        <span><i style="background:#ecc257"></i>本轮有变化</span>
+        <span><i style="background:#ff8a80"></i>不可达 / 持续异常</span>
+        <span><i style="background:#8fb6e6"></i>无线控制器</span>
+      </div>
+    </div>
+    <div class="card" id="clusterPanel" style="margin-top:12px;display:none">
+      <div class="panelHead">
+        <div class="panelTitle" id="clusterTitle"></div>
+        <button class="x" id="clusterClose" title="收起">×</button>
+      </div>
+      <div class="tbl"><table>
+        <thead><tr><th>设备</th><th>型号</th><th>状态</th><th class="num">端口 up</th>
+          <th class="num">Δ入错</th><th class="num">Δ出错</th><th>详情</th></tr></thead>
+        <tbody id="clusterBody"></tbody>
+      </table></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 事件 ============ -->
+<section class="view" id="v-events">
+  <div class="sec">
+    <h2>事件流 <span class="hint">服务器端对全部相邻快照对计算；持续=相邻两轮都出现</span></h2>
+    <div class="pick" style="margin-bottom:10px">
+      <input id="evQ" placeholder="搜索设备名" style="width:170px">
+      <select id="evType">
+        <option value="">全部类型</option><option>离线</option><option>重启</option>
+        <option>新增错误</option><option>端口down</option><option>计数回落</option><option>平台计数</option>
+      </select>
+      <label class="chk"><input type="checkbox" id="evPersist"> 仅看持续</label>
+      <label class="chk"><input type="checkbox" id="evPlat"> 显示平台计数</label>
+      <span class="note" id="evCnt"></span>
+    </div>
+    <div class="tbl"><table>
+      <thead><tr><th>时间</th><th>设备</th><th>类型</th><th>详情</th><th>性质</th></tr></thead>
+      <tbody id="evBody"></tbody>
+    </table></div>
+    <div style="margin-top:10px;text-align:center"><button class="miniBtn" id="evMore" style="display:none">加载更多</button></div>
+    <div class="note" id="evNote" style="margin-top:10px"></div>
+  </div>
+</section>
+
+<!-- ============ 设备 ============ -->
+<section class="view" id="v-devices">
+  <div class="sec">
+    <h2>设备摘要与清单 <span class="hint">点击设备名打开详情；表头可点击排序；与盘点页联动</span></h2>
+    <div class="pick">
+      <label>状态</label><select id="fState">
+        <option value="">全部</option><option value="ok">仅正常</option>
+        <option value="warn">仅变化</option><option value="bad">仅不可达/持续</option></select>
+      <input id="q" placeholder="搜索设备名 / 型号 / 区域">
+      <span class="note" id="devCnt"></span>
+    </div>
+    <div class="tbl scroll">
+      <table>
+        <thead><tr><th class="sortable" data-k="n">设备</th><th class="sortable" data-k="role">角色</th>
+          <th class="sortable" data-k="area">区域</th><th class="sortable" data-k="model">型号</th>
+          <th class="sortable" data-k="state">状态</th>
+          <th class="num sortable" data-k="port_up">端口 up</th><th class="num sortable" data-k="err_in">入错（累计）</th>
+          <th class="num sortable" data-k="din">Δ入错</th><th class="num sortable" data-k="dout">Δ出错</th></tr></thead>
+        <tbody id="devBody"></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 对比 ============ -->
+<section class="view" id="v-compare">
+  <div class="sec">
+    <h2>两次快照对比 <span class="hint">按设备逐一相减，跨设备不相加</span></h2>
+    <div class="card">
+      <div class="pick">
+        <label>基准</label><select id="selA"></select>
+        <label>对比</label><select id="selB"></select>
+        <span class="note" id="spanInfo"></span>
+      </div>
+      <div class="tbl">
+        <table>
+          <thead><tr>
+            <th>设备</th><th>角色</th><th>状态</th>
+            <th class="num">端口 up</th>
+            <th class="num">Δ入向错误</th><th class="num">Δ出向错误</th>
+            <th>变化最大的端口</th>
+          </tr></thead>
+          <tbody id="cmpBody"></tbody>
+        </table>
+      </div>
+      <div class="note" id="cmpNote" style="margin-top:10px"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 历史 ============ -->
+<section class="view" id="v-history">
+  <div class="sec">
+    <h2>长期趋势（按天汇总） <span class="hint">来自数据库 rollup，每天一行</span></h2>
+    <div class="tbl"><table>
+      <thead><tr><th>日期</th><th class="num">快照数</th><th class="num">在线 min–max</th>
+      <th class="num">端口 up min–max</th><th class="num">入向错误（首 → 末）</th><th class="num">出向（末）</th></tr></thead>
+      <tbody id="dayBody"></tbody>
+    </table></div>
+  </div>
+  <div class="sec">
+    <h2>近期趋势 <span class="hint">入向错误合计为全设备累计值（含 Aruba 平台口径）</span></h2>
+    <div class="card">
+      <svg class="spark" id="spark" preserveAspectRatio="none" viewBox="0 0 1000 120"></svg>
+      <div class="note" id="sparkNote" style="margin-top:6px"></div>
+    </div>
+  </div>
+  <div class="sec">
+    <h2>快照历史 <span class="hint">按时间倒序</span></h2>
+    <div class="tbl"><table>
+      <thead><tr><th>采样时间</th><th class="num">在线/总数</th><th class="num">端口 up</th>
+      <th class="num">入向错误合计</th><th class="num">出向错误合计</th><th>快照文件</th></tr></thead>
+      <tbody id="histBody"></tbody>
+    </table></div>
+  </div>
+</section>
+
+<!-- ============ 说明 ============ -->
+<section class="view" id="v-about">
+  <div class="sec">
+    <h2>平台机制（借鉴成熟运维平台的做法）</h2>
+    <div class="card"><ul class="note" style="margin:0;padding-left:18px">
+      <li><b>分区导航</b>：总览（含拓扑）→ 事件 → 设备 → 对比 → 历史 → 说明，URL hash 可直达。</li>
+      <li><b>触发器加持续性</b>：单轮出现的变化只标"变化"，连续两个相邻快照对都出现才升为"持续/告警"，避免抖动误报。</li>
+      <li><b>事件流</b>：自动从相邻快照推导 restart / 新增错误 / 端口 down / 离线，带时间与数值。</li>
+      <li><b>数据新鲜度</b>：顶栏显示距最近采样的分钟数，超过巡检周期两倍变黄，提醒采集停摆。</li>
+      <li><b>下钻路径</b>：拓扑楼栋 → 成员设备 → 设备详情抽屉 → 盘点页深链（自动搜索）。</li>
+      <li><b>自动刷新</b>：页面每 60 秒重取数据；采集由服务器每 10 分钟定时执行，与页面解耦。</li>
+      <li><b>数据库为系统记录</b>：SQLite（WAL）存 snapshots / metrics / events 三张表；快照明细 JSON 与索引、汇总、事件为导出层，页面零后端。</li>
+      <li><b>保留策略</b>：3 万份（10 分钟一轮约 6.9 个月），超限整目录删最旧一天并同步删库行。</li>
+    </ul></div>
+  </div>
+  <div class="sec">
+    <h2>已知边界与建议补充</h2>
+    <div class="card"><ul class="note" style="margin:0;padding-left:18px">
+      <li>错误计数是设备侧累计值，差值只代表两次采样之间；重启或清零会使差值失真（已按启动时长回落判断）。</li>
+      <li>Aruba 2930F 的入向错误是平台汇总口径，逐端口排序会误判，总览里单看即可。</li>
+      <li>汇聚上行 Selected、无线 AP 在线数未纳入采集（对应 MIB 未开放），接入后可在拓扑补一层。</li>
+      <li>下一步可加：告警确认/静默、按区域的聚合视图、阈值可配置、导出报表。</li>
+    </ul></div>
+  </div>
+  <div class="sec">
+    <h2>采集与安全</h2>
+    <div class="card note">
+      巡检由管理服务器上的用户级 crontab 每 10 分钟执行，SNMP 只读，不改设备、不改配置、不清零。
+      页面只读 JSON，不含管理地址、凭据或终端标识；访问范围限制在内网网段。
+    </div>
+  </div>
+</section>
+
+<div class="foot">
+  采集固化在服务器端（每 10 分钟一份快照入 SQLite，保留 3 万份 ≈ 6 个月）；本页每 60 秒自动重取导出层。
+  错误计数为累计值，跨设备不相加；差值仅在两次采样之间成立。
+</div>
+
+</main>
+
+<div id="mask"></div>
+<aside id="drawer">
+  <div class="dh">
+    <div style="flex:1">
+      <div id="dName" style="font-size:17px;font-weight:600"></div>
+      <div id="dSub" style="font-size:12px;color:var(--muted);margin-top:3px"></div>
+      <div class="dnav" style="margin-top:9px">
+        <button id="dPrev">‹ 上一台</button><button id="dNext">下一台 ›</button>
+      </div>
+    </div>
+    <button class="x" id="dClose">×</button>
+  </div>
+  <div id="dBody"></div>
+</aside>
+
+<script>
+const fmt = n => (n == null ? '—' : n.toLocaleString('en-US'));
+const ts = s => s ? s.replace('T', ' ').replace(/\+.*$/, '') : '—';
+const mins = s => s ? Math.max(0, Math.round((Date.now() - new Date(s).getTime()) / 60000)) : null;
+const CND = {restart:'重启', err:'新增错误', portdown:'端口down', wrap:'计数回落'};
+const cndTxt = d => (d || []).map(x => CND[x] || x).join('/');
+const isPlat = d => /2930f/i.test((d.model || '') + ' ' + (d.n || ''));
+
+let IDX = [], SNAPS = {}, TOPO = null, IDXF = null, ROLL = null, EVS = [];
+const pathOf = r => (r && r.p) ? r.p : ('history/' + r.file);
+let CUR = null, PREV = null, P2 = null;   // 最近三份：持续性判断
+let CLUSTER = null;          // 当前展开的楼栋
+let DRAWER_DEV = null;       // 抽屉当前设备
+let evLimit = 150;           // 事件流可见条数
+let devSort = {k:'', d:1};   // 设备表排序（空 = 默认：状态 → 错误增量）
+const S = {};
+const VIEWS = ['overview','events','devices','compare','history','about'];
+
+function conds(b, a){
+  if(!a) return [];
+  const d = [];
+  const plat = isPlat(b);   // Aruba 2930F 家族：平台汇总口径，错误差值不作故障信号
+  if(b.up_s != null && a.up_s != null && b.up_s < a.up_s) d.push('restart');
+  if(!plat && (b.err_in > a.err_in || b.err_out > a.err_out)) d.push('err');
+  if(b.port_up < a.port_up) d.push('portdown');
+  if(!plat && (b.err_in < a.err_in || b.err_out < a.err_out)) d.push('wrap');
+  return d;
+}
+function devState(b, a, aPrev){   // aPrev = 更早一份，用于持续性
+  if(!b || b.on === 0) return {s:2, t:'不可达', d:[]};
+  const c = conds(b, a);
+  if(!c.length) return {s:0, t:'正常', d:[]};
+  const cPrev = aPrev ? conds(a, aPrev) : [];
+  const persist = c.some(x => cPrev.includes(x));
+  return {s:1, t: persist ? '持续异常' : '有变化', d:c, persist};
+}
+
+function load(f){
+  if(SNAPS[f]) return Promise.resolve(SNAPS[f]);
+  return fetch('data/' + f, {cache:'no-store'}).then(r => r.json()).then(d => (SNAPS[f] = d));
+}
+function prevOf(b, ref){ return ref ? (ref.devices.find(x => x.n === b.n) || null) : null; }
+
+let HEALTH = null;
+
+async function boot(){
+  try{ TOPO = await (await fetch('data/topo.json', {cache:'no-store'})).json(); }catch(e){}
+  try{
+    IDXF = await (await fetch('data/index.json', {cache:'no-store'})).json();
+    IDX = IDXF.snapshots || [];
+  }catch(e){ IDX = []; }
+  try{ ROLL = await (await fetch('data/rollup.json', {cache:'no-store'})).json(); }catch(e){ ROLL = null; }
+  try{ HEALTH = await (await fetch('data/health.json', {cache:'no-store'})).json(); }catch(e){ HEALTH = null; }
+  try{ EVS = ((await (await fetch('data/events.json', {cache:'no-store'})).json()).events) || []; }catch(e){ EVS = []; }
+  if(!IDX.length){ S.alerts.innerHTML = '<div class="al bad">还没有快照，先运行一次采集</div>'; return; }
+  const n = IDX.length;
+  CUR = await load(pathOf(IDX[n-1]));
+  PREV = n >= 2 ? await load(pathOf(IDX[n-2])) : null;
+  P2 = n >= 3 ? await load(pathOf(IDX[n-3])) : null;
+
+  const keepA = S.selA.value, keepB = S.selB.value;   // 60 秒自动刷新时保住用户选择
+  const opts = IDX.slice().reverse().map(x =>
+    `<option value="${pathOf(x)}">${ts(x.ts)}　在线 ${x.online}/${x.total}</option>`).join('');
+  S.selA.innerHTML = opts; S.selB.innerHTML = opts;
+  const vals = IDX.slice().reverse().map(pathOf);
+  S.selA.value = keepA && vals.includes(keepA) ? keepA : vals[Math.min(1, n - 1)];
+  S.selB.value = keepB && vals.includes(keepB) ? keepB : vals[0];
+  S.selA.onchange = renderCmp; S.selB.onchange = renderCmp;
+  S.fState.onchange = renderDevs; S.q.oninput = renderDevs;
+  S.evQ.oninput = () => { evLimit = 150; renderEvents(); };
+  S.evType.onchange = () => { evLimit = 150; renderEvents(); };
+  S.evPersist.onchange = () => { evLimit = 150; renderEvents(); };
+  S.evPlat.onchange = () => { evLimit = 150; renderEvents(); };
+
+  renderAll();
+  setInterval(boot, 60000);
+}
+
+function renderAll(){
+  const last = IDX[IDX.length - 1];
+  renderPills(last);
+  renderKpis(last);
+  renderAlerts();
+  renderTopo();
+  renderEvents();
+  renderDevs();
+  renderHist();
+  renderSpark();
+  renderCmp();
+  if(CLUSTER) renderCluster(CLUSTER);                                        // 楼栋面板跟随每轮刷新
+  if(DRAWER_DEV && S.drawer.classList.contains('on')) openDrawer(DRAWER_DEV); // 抽屉内容跟随刷新
+}
+
+function renderPills(last){
+  const m = mins(last.ts);
+  const fresh = m == null ? 'bad' : (m <= 15 ? 'ok' : m <= 25 ? 'warn' : 'bad');
+  let bad = 0, warn = 0;
+  CUR.devices.forEach(d => {
+    const s = devState(d, prevOf(d, PREV), prevOf(d, P2));
+    if(s.s === 2) bad++; else if(s.s === 1) warn++;
+  });
+  S.pills.innerHTML = `
+    <span class="pill ${last.offline ? 'bad' : 'ok'}">在线 <b>${last.online}/${last.total}</b></span>
+    <span class="pill ${warn || bad ? 'warn' : 'ok'}">异常 <b>${bad + warn}</b><span style="font-size:11px">（不可达 ${bad} · 变化 ${warn}）</span></span>
+    <span class="pill ${fresh}">采样 <b>${m == null ? '—' : m + ' 分钟前'}</b></span>
+    <span class="pill">快照 <b>${(IDXF && IDXF.kept) || IDX.length}</b><span style="font-size:11px">（窗口 ${IDX.length}）</span></span>`;
+}
+
+function renderKpis(last){
+  const t0 = new Date(last.ts).getTime();
+  const ago24 = IDX.find(x => t0 - new Date(x.ts).getTime() >= 22 * 3600 * 1000);   // 约 24 小时前的一份
+  const st = d => devState(d, prevOf(d, PREV), prevOf(d, P2));
+  const nWarn = CUR.devices.filter(d => st(d).s === 1).length;
+  const nBad = CUR.devices.filter(d => st(d).s === 2).length;
+  S.kpis.innerHTML = `
+    <div class="kpi"><div class="v">${ts(last.ts)}</div><div class="l">最近一次采样</div>
+      <div class="x">服务器每 10 分钟一轮</div></div>
+    <div class="kpi ${last.offline ? 'bad' : 'ok'}"><div class="v">${last.online}/${last.total}</div>
+      <div class="l">在线设备</div><div class="x">${last.offline ? '离线 ' + last.offline + ' 台' : '无离线'}${ago24 ? ' · 24h前 ' + ago24.online + '/' + ago24.total : ''}</div></div>
+    <div class="kpi ${nWarn || nBad ? 'warn' : ''}"><div class="v">${nBad}<span style="font-size:14px;color:var(--dim)"> 不可达 / </span>${nWarn}<span style="font-size:14px;color:var(--dim)"> 有变化</span></div>
+      <div class="l">异常设备（与上份快照比）</div><div class="x">持续异常需连续两轮</div></div>
+    <div class="kpi"><div class="v">${fmt(last.port_up)}</div><div class="l">端口 up</div>
+      <div class="x">共 ${fmt(last.ports)} 个物理口${ago24 ? ' · 24h前 ' + fmt(ago24.port_up) + ' up' : ''}</div></div>`;
+}
+
+function renderAlerts(){
+  const st = b => devState(b, prevOf(b, PREV), prevOf(b, P2));
+  const h = [];
+  if(HEALTH && HEALTH.ok === 0)
+    h.push('<div class="al bad">采集异常：' + (HEALTH.reason || '在线数低') + '，连续第 ' + (HEALTH.fail || 1) + ' 轮（' + ts(HEALTH.ts) + '）</div>');
+  const off = [], warn = [], alarm = [];
+  CUR.devices.forEach(b => {
+    const s = st(b);
+    if(s.s === 2) off.push(b.n);
+    else if(s.s === 1){ (s.persist ? alarm : warn).push(b.n + '（' + cndTxt(s.d) + '）'); }
+  });
+  if(off.length) h.push(`<div class="al bad link" data-f="bad" title="${off.join('、')}">不可达 ${off.length} 台：${off.slice(0,6).join('、')}${off.length>6?'…':''} →</div>`);
+  if(alarm.length) h.push(`<div class="al bad link" data-f="warn" title="${alarm.join('、')}">持续异常 ${alarm.length} 台：${alarm.slice(0,6).join('、')}${alarm.length>6?'…':''} →</div>`);
+  if(warn.length) h.push(`<div class="al warn link" data-f="warn" title="${warn.join('、')}">单轮变化 ${warn.length} 台：${warn.slice(0,6).join('、')}${warn.length>6?'…':''} →</div>`);
+  if(!h.length) h.push('<div class="al ok">与上一份快照相比：无离线、无新增错误、无重启、无端口 down（平台口径设备的计数值已排除）</div>');
+  S.alerts.innerHTML = h.join('');
+  S.alerts.querySelectorAll('.al.link').forEach(el => el.onclick = () => {
+    S.fState.value = el.dataset.f; S.q.value = '';
+    location.hash = '#devices'; renderDevs();   // 点击告警条跳设备页并自动带上状态过滤
+  });
+}
+
+function renderTopo(){
+  if(!TOPO){ S.topo.innerHTML = '<div class="note" style="padding:14px">topo.json 缺失</div>'; return; }
+  const W = 1140;
+  const byName = {}; CUR.devices.forEach(d => byName[d.n] = d);
+  const stOf = n => { const b = byName[n]; return b ? devState(b, prevOf(b, PREV), prevOf(b, P2)) : {s:0}; };
+  const colOf = n => { const s = stOf(n); return s.s === 2 ? '#ff8a80' : s.s === 1 ? '#ecc257' : '#43cf7d'; };
+  const borderOf = n => { const s = stOf(n); return s.s === 2 ? '#7a2f2b' : s.s === 1 ? '#7a6220' : '#26333f'; };
+
+  const areaOrder = Object.keys(TOPO.acc).sort((a, b) => {
+    const na = parseInt(a), nb = parseInt(b);
+    if(!isNaN(na) && !isNaN(nb)) return na - nb;
+    if(!isNaN(na)) return -1; if(!isNaN(nb)) return 1;
+    return a.localeCompare(b);
+  });
+  const perRow = 8, rows = Math.ceil(areaOrder.length / perRow);
+  const cw = 128, ch = 54, gap = 12;
+  const startX = (W - perRow * cw - (perRow - 1) * gap) / 2;
+  const y0 = 14, y1 = 96, y2 = 210;
+  const H = y2 + rows * (ch + gap) + 6;
+
+  let g = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block;min-width:900px">`;
+
+  const cx = W/2 - 95, cb = byName['CORE'];
+  g += `<rect x="${cx}" y="${y0}" width="190" height="46" rx="7" fill="#132132" stroke="${borderOf('CORE')}"/>`;
+  g += `<text x="${W/2}" y="${y0+20}" text-anchor="middle" font-size="13" fill="#e6edf3" font-weight="600">CORE · 核心</text>`;
+  g += `<circle cx="${cx+178}" cy="${y0+12}" r="4" fill="${colOf('CORE')}"/>`;
+  g += `<text x="${W/2}" y="${y0+36}" text-anchor="middle" font-size="10.5" fill="#8b98a8">${fmt(cb ? cb.port_up : null)}/${fmt(cb ? cb.ports : null)} 口 up</text>`;
+
+  (TOPO.wlc || []).forEach((w, i) => {
+    const x = W - 182, y = y0 + i * 56;
+    g += `<rect x="${x}" y="${y}" width="172" height="46" rx="7" fill="#1a1724" stroke="#5b4a86"/>`;
+    g += `<text x="${x+86}" y="${y+20}" text-anchor="middle" font-size="11.5" fill="#e6edf3">${w.n}</text>`;
+    g += `<circle cx="${x+160}" cy="${y+12}" r="4" fill="${colOf(w.n)}"/>`;
+    g += `<text x="${x+86}" y="${y+36}" text-anchor="middle" font-size="10.5" fill="#8b98a8">${w.role || ''}</text>`;
+    g += `<path d="M ${x} ${y+23} C ${x-70} ${y+23}, ${cx+190} ${y0+23}, ${cx+190} ${y0+23}" stroke="#3a3350" stroke-width="1.3" fill="none" stroke-dasharray="4 3"/>`;
+  });
+
+  const convN = (TOPO.conv || []).length;
+  const convX = {};
+  (TOPO.conv || []).forEach((c, i) => {
+    const x = 20 + i * 152, y = y1; convX[c.n] = x;
+    g += `<rect x="${x}" y="${y}" width="144" height="44" rx="7" fill="#131c19" stroke="${borderOf(c.n)}"/>`;
+    g += `<text x="${x+72}" y="${y+19}" text-anchor="middle" font-size="11.5" fill="#e6edf3">${c.n.replace('convergence_','')}</text>`;
+    g += `<circle cx="${x+132}" cy="${y+11}" r="4" fill="${colOf(c.n)}"/>`;
+    const b = byName[c.n];
+    g += `<text x="${x+72}" y="${y+35}" text-anchor="middle" font-size="10.5" fill="#8b98a8">${fmt(b ? b.port_up : null)}/${fmt(b ? b.ports : null)} 口 up</text>`;
+    g += `<path d="M ${W/2} ${y0+46} C ${W/2} ${y0+70}, ${x+72} ${y1-30}, ${x+72} ${y1}" stroke="#2b4a63" stroke-width="1.5" fill="none"/>`;
+  });
+
+  const clusterParent = {};
+  areaOrder.forEach(area => {
+    const cnt = {};
+    (TOPO.acc[area] || []).forEach(m => { const p = TOPO.accParent[m.n]; if(p) cnt[p] = (cnt[p]||0)+1; });
+    const best = Object.entries(cnt).sort((a,b) => b[1]-a[1])[0];
+    clusterParent[area] = best ? best[0] : null;
+  });
+
+  areaOrder.forEach((area, i) => {
+    const col = i % perRow, row = Math.floor(i / perRow);
+    const x = startX + col * (cw + gap), y = y2 + row * (ch + gap);
+    let worst = 0, offN = 0, chgN = 0;
+    (TOPO.acc[area] || []).forEach(m => {
+      const b = byName[m.n]; if(!b) return;
+      const st = devState(b, prevOf(b, PREV), prevOf(b, P2));
+      worst = Math.max(worst, st.s);
+      if(st.s === 2) offN++; else if(st.s === 1) chgN++;
+    });
+    const bc = worst === 2 ? '#7a2f2b' : worst === 1 ? '#7a6220' : '#26333f';
+    const dc = worst === 2 ? '#ff8a80' : worst === 1 ? '#ecc257' : '#31404f';
+    g += `<g class="cluster" data-area="${area}">
+      <rect x="${x}" y="${y}" width="${cw}" height="${ch}" rx="6" fill="#111820" stroke="${bc}"/>
+      <text x="${x+10}" y="${y+21}" font-size="12" fill="#e6edf3" font-weight="500">${area}</text>
+      <text x="${x+10}" y="${y+40}" font-size="10.5" fill="#8b98a8">${(TOPO.acc[area]||[]).length} 台${offN?' · 离线'+offN:''}${chgN?' · 变化'+chgN:''}</text>
+      <circle cx="${x+cw-12}" cy="${y+14}" r="4" fill="${dc}"/></g>`;
+    const p = clusterParent[area];
+    if(p && convX[p] != null)
+      g += `<line x1="${convX[p]+72}" y1="${y1+44}" x2="${x+cw/2}" y2="${y}" stroke="#22402f" stroke-width="1" opacity=".8"/>`;
+  });
+
+  g += '</svg>';
+  S.topo.innerHTML = g;
+  S.topo.querySelectorAll('.cluster').forEach(el => el.onclick = () => showCluster(el.dataset.area));
+}
+
+function showCluster(area){
+  if(CLUSTER === area){ CLUSTER = null; S.clusterPanel.style.display = 'none'; return; }   // 再点同一楼栋收起
+  CLUSTER = area;
+  renderCluster(area);
+  S.clusterPanel.scrollIntoView({behavior:'smooth', block:'nearest'});
+}
+function renderCluster(area){
+  const members = (TOPO.acc[area] || []);
+  S.clusterPanel.style.display = '';
+  S.clusterTitle.textContent = area + ' · ' + members.length + ' 台成员设备';
+  S.clusterBody.innerHTML = members.map(m => {
+    const b = CUR.devices.find(x => x.n === m.n);
+    if(!b) return `<tr><td>${m.n}</td><td colspan="6" class="d0">本快照未采到</td></tr>`;
+    const st = devState(b, prevOf(b, PREV), prevOf(b, P2));
+    const tag = st.s === 2 ? 'off' : st.s === 1 ? 'warn' : 'up';
+    const a = prevOf(b, PREV);
+    const din = a ? b.err_in - a.err_in : null, dout = a ? b.err_out - a.err_out : null;
+    return `<tr><td><a class="dev" onclick="openDrawer('${m.n}')">${m.n}</a></td>
+      <td>${m.model || '—'}</td><td><span class="tag ${tag}">${st.t}${st.d.length?'·'+cndTxt(st.d):''}</span></td>
+      <td class="num">${b.port_up}/${b.ports}</td>
+      <td class="num ${din>0?'dp':'d0'}">${din==null?'—':fmt(din)}</td>
+      <td class="num ${dout>0?'dp':'d0'}">${dout==null?'—':fmt(dout)}</td>
+      <td><a class="dev" href="inventory.html?q=${encodeURIComponent(m.n)}">盘点</a></td></tr>`;
+  }).join('');
+}
+
+function renderEvents(){
+  const showPlat = S.evPlat.checked;
+  const onlyP = S.evPersist.checked;
+  const q = (S.evQ.value || '').toLowerCase();
+  const t = S.evType.value;
+  const rows = EVS.filter(e =>
+    (e.type !== '平台计数' || showPlat || t === '平台计数') &&
+    (!onlyP || e.persist) &&
+    (!t || e.type === t) &&
+    (!q || e.n.toLowerCase().includes(q)));
+  const shown = rows.slice(0, evLimit);
+  S.evBody.innerHTML = shown.map(e => `
+    <tr><td class="mono">${ts(e.t)}</td><td><a class="dev" onclick="openDrawer('${e.n}')">${e.n}</a></td>
+      <td>${e.type}</td><td class="mono" style="font-size:13px">${e.d || ''}</td>
+      <td>${e.persist ? '<span class="tag off">持续</span>' : '<span class="tag warn">单次</span>'}</td></tr>`).join('')
+    || '<tr><td colspan="5" class="d0" style="padding:16px">无匹配事件</td></tr>';
+  S.evCnt.textContent = `匹配 ${rows.length} 条 · 显示 ${shown.length} 条`;
+  S.evMore.style.display = rows.length > shown.length ? '' : 'none';
+  const platN = EVS.filter(e => e.type === '平台计数').length;
+  S.evNote.innerHTML = `数据库共 ${EVS.length} 条事件（其中平台口径 ${platN} 条${showPlat ? '，已显示' : '，默认隐藏'}；导出最近 ${EVENTS_N} 条）。由服务器对<b>全部相邻快照对</b>计算，
+    非仅页面可见窗口；"持续"= 同设备同类型在相邻两轮都出现。`;
+}
+const EVENTS_N = 1500;
+
+function renderDevs(){
+  const q = (S.q.value || '').toLowerCase();
+  const f = S.fState.value;
+  const rows = CUR.devices.map(b => {
+    const a = prevOf(b, PREV), ap = prevOf(b, P2);
+    return {b, a, st: devState(b, a, ap)};
+  }).filter(r => {
+    if(f === 'ok' && r.st.s !== 0) return false;
+    if(f === 'warn' && r.st.s !== 1) return false;
+    if(f === 'bad' && r.st.s !== 2) return false;
+    if(q){
+      const hay = (r.b.n + ' ' + (r.b.model||'') + ' ' + (r.b.area||'') + ' ' + (r.b.role||'')).toLowerCase();
+      if(!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  if(devSort.k){
+    const val = r => {
+      const b = r.b, a = r.a;
+      switch(devSort.k){
+        case 'n': return b.n; case 'role': return b.role || ''; case 'area': return b.area || '';
+        case 'model': return b.model || ''; case 'state': return r.st.s;
+        case 'port_up': return b.port_up; case 'err_in': return b.err_in;
+        case 'din': return a ? b.err_in - a.err_in : 0;
+        default: return a ? b.err_out - a.err_out : 0;
+      }
+    };
+    rows.sort((x, y) => {
+      const vx = val(x), vy = val(y);
+      return (typeof vx === 'string' ? vx.localeCompare(vy, 'zh') : vx - vy) * devSort.d;
+    });
+  }else{
+    rows.sort((x, y) => (y.st.s - x.st.s) ||
+      Math.abs((y.b.err_in - (y.a?y.a.err_in:y.b.err_in)) + (y.b.err_out - (y.a?y.a.err_out:y.b.err_out))) -
+      Math.abs((x.b.err_in - (x.a?x.a.err_in:x.b.err_in)) + (x.b.err_out - (x.a?x.a.err_out:x.b.err_out))));
+  }
+  document.querySelectorAll('#v-devices th.sortable').forEach(th => {
+    if(!th.dataset.label) th.dataset.label = th.textContent;
+    th.textContent = th.dataset.label + (devSort.k === th.dataset.k ? (devSort.d > 0 ? ' ▲' : ' ▼') : '');
+  });
+  S.devCnt.textContent = `显示 ${rows.length} / ${CUR.devices.length} 台`;
+  S.devBody.innerHTML = rows.map(r => {
+    const b = r.b, a = r.a, st = r.st;
+    const tag = st.s === 2 ? 'off' : st.s === 1 ? 'warn' : 'up';
+    const din = a ? b.err_in - a.err_in : null, dout = a ? b.err_out - a.err_out : null;
+    return `<tr><td><a class="dev" onclick="openDrawer('${b.n}')">${b.n}</a></td>
+      <td>${b.role || '—'}</td><td>${b.area || '—'}</td><td>${b.model || '—'}</td>
+      <td><span class="tag ${tag}">${st.t}</span></td>
+      <td class="num">${b.port_up}/${b.ports}</td>
+      <td class="num">${fmt(b.err_in)}</td>
+      <td class="num ${din>0?'dp':din===0?'d0':''}">${din==null?'—':fmt(din)}</td>
+      <td class="num ${dout>0?'dp':dout===0?'d0':''}">${dout==null?'—':fmt(dout)}</td></tr>`;
+  }).join('');
+}
+
+function renderHist(){
+  S.histBody.innerHTML = IDX.slice().reverse().map(x => `
+    <tr><td class="mono">${ts(x.ts)}</td><td class="num">${x.online}/${x.total}</td>
+      <td class="num">${fmt(x.port_up)}</td><td class="num">${fmt(x.err_in)}</td>
+      <td class="num">${fmt(x.err_out)}</td><td class="mono" style="font-size:13px">${x.file}</td></tr>`).join('');
+  const days = (ROLL && ROLL.days || []).slice().reverse();
+  const db = document.getElementById('dayBody');
+  if(db) db.innerHTML = days.map(d => `
+    <tr><td class="mono">${d.d}</td><td class="num">${d.n}</td>
+      <td class="num">${d.online_min}–${d.online_max}</td>
+      <td class="num">${fmt(d.port_up_min)}–${fmt(d.port_up_max)}</td>
+      <td class="num">${fmt(d.err_in_first)} → ${fmt(d.err_in_last)}</td>
+      <td class="num">${fmt(d.err_out_last)}</td></tr>`).join('')
+    || '<tr><td colspan="6" class="d0" style="padding:14px">暂无按天汇总</td></tr>';
+}
+
+function renderSpark(){
+  let pts, label;
+  const days = (ROLL && ROLL.days || []);
+  if(days.length >= 2){
+    pts = days.map(d => ({ts: d.d, v: d.err_in_last}));
+    label = `最近 ${days.length} 天（按天汇总，取每日最后一份）：${fmt(days[0].err_in_last)} → ${fmt(days[days.length-1].err_in_last)}。`;
+  }else{
+    pts = IDX.slice(-48).map(x => ({ts: x.ts, v: x.err_in}));
+    label = pts.length >= 2
+      ? `最近 ${pts.length} 份快照：${fmt(pts[0].v)} → ${fmt(pts[pts.length-1].v)}（累计口径，受 Aruba 平台计数影响）。`
+      : '快照不足，暂无趋势';
+  }
+  if(pts.length < 2){ S.spark.innerHTML = ''; S.sparkNote.textContent = label; return; }
+  const W = 1000, H = 120, pad = 8;
+  const max = Math.max(...pts.map(p => p.v)), min = Math.min(...pts.map(p => p.v));
+  const x = i => pad + i * (W - 2*pad) / (pts.length - 1);
+  const y = v => H - pad - (max === min ? 0 : (v - min) * (H - 2*pad) / (max - min));
+  const line = pts.map((p, i) => `${x(i)},${y(p.v)}`).join(' ');
+  const area = `${pad},${H-pad} ` + line + ` ${W-pad},${H-pad}`;
+  S.spark.innerHTML = `
+    <polygon points="${area}" fill="rgba(99,168,255,.12)"/>
+    <polyline points="${line}" fill="none" stroke="#63a8ff" stroke-width="2"/>` +
+    pts.map((p, i) => (i % Math.ceil(pts.length/12) === 0)
+      ? `<circle cx="${x(i)}" cy="${y(p.v)}" r="2.5" fill="#63a8ff"/>` : '').join('');
+  S.sparkNote.textContent = label + ' 出向最新 ' + fmt(IDX[IDX.length-1].err_out) + '。';
+}
+
+async function renderCmp(){
+  const fa = S.selA.value, fb = S.selB.value;
+  if(!fa || !fb) return;
+  const [A, B] = await Promise.all([load(fa), load(fb)]);
+  const ma = {}, mb = {};
+  A.devices.forEach(d => ma[d.n] = d);
+  B.devices.forEach(d => mb[d.n] = d);
+  const rows = []; let sumIn = 0, sumOut = 0, gone = 0, back = 0;
+  Object.keys({...ma, ...mb}).forEach(n => {
+    const a = ma[n], b = mb[n];
+    if(!a || !b){ (a ? gone++ : back++); }
+    const din = (b && a) ? (b.err_in - a.err_in) : null;
+    const dout = (b && a) ? (b.err_out - a.err_out) : null;
+    if(din) sumIn += din; if(dout) sumOut += dout;
+    rows.push({n, a, b, din, dout});
+  });
+  rows.sort((x, y) => Math.abs((y.din||0)+(y.dout||0)) - Math.abs((x.din||0)+(x.dout||0)));
+  S.cmpBody.innerHTML = rows.map(r => {
+    const b = r.b || r.a;
+    const tag = r.b ? (r.b.on ? '<span class="tag up">在线</span>' : '<span class="tag off">不可达</span>')
+                    : '<span class="tag off">本次未采到</span>';
+    const din = r.din == null ? '—' : fmt(r.din), dout = r.dout == null ? '—' : fmt(r.dout);
+    const sum = r.din == null ? null : (r.din + (r.dout||0));
+    const cls = sum == null ? 'd0' : sum > 0 ? 'dp' : sum === 0 ? 'd0' : 'dn';
+    let top = '—';
+    if(r.a && r.b && r.b.top && r.b.top.length){
+      const amap = {}; (r.a.top||[]).forEach(t => amap[t.p] = t);
+      const ch = r.b.top.map(t => {
+        const o = amap[t.p];
+        const d = o ? (t.i + t.o - (o.i + o.o)) : null;
+        return d && d > 0 ? `${t.p.split('/').pop()} +${fmt(d)}` : null;
+      }).filter(Boolean);
+      if(ch.length) top = ch.join('，');
+    }
+    return `<tr><td><a class="dev" onclick="openDrawer('${r.n}')">${r.n}</a></td>
+      <td>${b.role || '—'}</td><td>${tag}</td>
+      <td class="num">${b.port_up}/${b.ports}</td>
+      <td class="num ${cls}">${din}</td><td class="num ${cls}">${dout}</td>
+      <td class="mono" style="font-size:13px">${top}</td></tr>`;
+  }).join('');
+  const secs = (new Date(B.ts) - new Date(A.ts)) / 1000;
+  S.spanInfo.textContent = `间隔 ${fmt(Math.round(secs))} 秒`;
+  S.cmpNote.innerHTML =
+    `按设备逐一相减：<b>入向合计 Δ ${fmt(sumIn)}</b>、<b>出向合计 Δ ${fmt(sumOut)}</b>；` +
+    `基准后失联 ${gone} 台、本次新增 ${back} 台。差值只在同一设备同一计数项之间成立，` +
+    `跨设备、跨口径不可相加；设备重启或计数器清零会让差值失真，需结合启动时长判断。`;
+}
+
+/* ---------- 设备抽屉 ---------- */
+function openDrawer(name){
+  const b = CUR.devices.find(x => x.n === name);
+  if(!b){ closeD(); return; }
+  DRAWER_DEV = name;
+  const a = prevOf(b, PREV), ap = prevOf(b, P2);
+  const st = devState(b, a, ap);
+  const din = a ? b.err_in - a.err_in : null, dout = a ? b.err_out - a.err_out : null;
+  S.dName.textContent = b.n;
+  S.dSub.textContent = `${b.role || '—'} · ${b.model || '—'} · ${b.area || '—'}`;
+  const upDays = b.up_s != null ? (b.up_s / 86400).toFixed(1) + ' 天' : '—';
+  const topRows = (b.top || []).map(t =>
+    `<tr><td class="mono">${t.p}</td><td class="num">${fmt(t.i)}</td><td class="num">${fmt(t.o)}</td></tr>`).join('');
+  S.dBody.innerHTML = `
+    <div class="note" style="padding:10px 16px 0;font-size:12px;color:var(--dim)">以下为最近一次快照的状态与计数（事件页中的时间对应历史轮次）。</div>
+    <div class="dg">
+      <div><div class="k">状态</div><div class="v"><span class="tag ${st.s===2?'off':st.s===1?'warn':'up'}">${st.t}</span>
+        ${st.d.length ? '<span style="font-size:12px;color:var(--muted)">' + cndTxt(st.d) + '</span>' : ''}</div></div>
+      <div><div class="k">运行时长</div><div class="v">${upDays}</div></div>
+      <div><div class="k">端口</div><div class="v">${b.port_up}/${b.ports} up</div></div>
+      <div><div class="k">错误（累计）</div><div class="v">入 ${fmt(b.err_in)} · 出 ${fmt(b.err_out)}</div></div>
+      <div><div class="k">Δ 与上份</div><div class="v">入 ${din==null?'—':(din>0?'+':'')+fmt(din)} · 出 ${dout==null?'—':(dout>0?'+':'')+fmt(dout)}</div></div>
+      <div><div class="k">联动</div><div class="v"><a href="inventory.html?q=${encodeURIComponent(b.n)}">在盘点页查看 →</a></div></div>
+    </div>
+    <div style="padding:0 16px">
+      <div class="panelTitle">错误计数最高的端口</div>
+      <table class="tbl" style="font-size:13px"><thead><tr><th>端口</th><th class="num">入错</th><th class="num">出错</th></tr></thead>
+      <tbody>${topRows || '<tr><td colspan="3" class="d0" style="padding:12px">无非零错误端口</td></tr>'}</tbody></table>
+    </div>`;
+  S.mask.classList.add('on'); S.drawer.classList.add('on');
+}
+window.openDrawer = openDrawer;
+function closeD(){ DRAWER_DEV = null; S.mask.classList.remove('on'); S.drawer.classList.remove('on'); }
+function stepDrawer(d){
+  if(!DRAWER_DEV || !CUR) return;
+  const list = CUR.devices.map(x => x.n);
+  const i = list.indexOf(DRAWER_DEV);
+  if(i >= 0) openDrawer(list[(i + d + list.length) % list.length]);
+}
+document.addEventListener('keydown', e => { if(e.key === 'Escape') closeD(); });
+
+/* ---------- 视图切换 ---------- */
+function showView(v){
+  VIEWS.forEach(x => {
+    const el = document.getElementById('v-' + x);
+    if(el) el.classList.toggle('on', x === v);
+  });
+  document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.dataset.v === v));
+}
+window.addEventListener('hashchange', () => showView(location.hash.slice(1) || 'overview'));
+showView(location.hash.slice(1) || 'overview');
+
+['pills','alerts','kpis','topo','clusterPanel','clusterTitle','clusterBody','evBody','evNote',
+ 'devBody','devCnt','selA','selB','spanInfo','cmpBody','cmpNote','histBody','spark','sparkNote',
+ 'evPlat','evQ','evType','evPersist','evMore','evCnt','fState','q','dName','dSub','dBody','dClose',
+ 'dPrev','dNext','clusterClose','mask','drawer']
+ .forEach(id => S[id] = document.getElementById(id));
+S.dClose.onclick = closeD; S.mask.onclick = closeD;
+S.clusterClose.onclick = () => { CLUSTER = null; S.clusterPanel.style.display = 'none'; };
+S.dPrev.onclick = () => stepDrawer(-1); S.dNext.onclick = () => stepDrawer(1);
+S.evMore.onclick = () => { evLimit += 150; renderEvents(); };
+document.querySelectorAll('#v-devices th.sortable').forEach(th => th.onclick = () => {
+  const k = th.dataset.k;
+  if(devSort.k === k) devSort.d *= -1; else devSort = {k, d:1};
+  renderDevs();
+});
+
+boot();
+</script>
+</body>
+</html>

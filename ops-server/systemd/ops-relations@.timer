@@ -1,0 +1,10 @@
+[Unit]
+Description=Staggered network relationship discovery (%i)
+[Timer]
+OnCalendar=*-*-* *:04,34:00
+OnActiveSec=25s
+AccuracySec=1s
+Persistent=false
+Unit=ops-relations@%i.service
+[Install]
+WantedBy=timers.target

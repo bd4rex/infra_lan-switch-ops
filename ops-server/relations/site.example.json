@@ -1,0 +1,14 @@
+{
+  "collectorLabel": "运维管理服务器",
+  "infraTargets": "/srv/ops-dashboard/collector/targets.json",
+  "otherTargets": "/srv/ops-dashboard/relations/site/other-targets.json",
+  "credentialFile": "/srv/ops-dashboard/relations/site/.snmp-community",
+  "baselineLatest": "/srv/ops-dashboard/data/latest.json",
+  "baselineLock": "/srv/ops-dashboard/collector/.inspect.lock",
+  "stateDir": "/srv/ops-dashboard/relations/state",
+  "output": "/srv/ops-dashboard/data/relations/other-devices.json",
+  "workers": 4,
+  "budgetSeconds": 150,
+  "importance": {},
+  "gateways": []
+}
