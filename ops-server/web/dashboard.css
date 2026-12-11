@@ -571,3 +571,25 @@
   width: 100%;
   margin-top: 5px;
 }
+.graph-layout {
+  grid-template-columns: minmax(0, 1fr);
+}
+.graph-layout > .graph-detail {
+  display: none;
+}
+.graph-layout.has-selection {
+  grid-template-columns: minmax(0, 1fr) 260px;
+}
+.graph-layout.has-selection > .graph-detail {
+  display: block;
+}
+.close-graph-detail {
+  float: right;
+  margin: 0 0 8px 8px !important;
+  font-size: 11px !important;
+}
+@media (max-width: 950px) {
+  .graph-layout.has-selection {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -132,34 +132,59 @@
         };
   }
   function layout(nodes) {
-    const lanes = new Map();
-    for (const n of nodes) {
-      const rank = Number.isInteger(n.tier)
-        ? Math.max(0, Math.min(4, n.tier))
+    const controllers = nodes.filter((n) => /控制器/.test(n.role || ""));
+    const lanes = new Map(),
+      positions = {};
+    for (const node of nodes.filter((n) => !controllers.includes(n))) {
+      const rank = Number.isInteger(node.tier)
+        ? Math.max(0, Math.min(4, node.tier))
         : 3;
       if (!lanes.has(rank)) lanes.set(rank, []);
-      lanes.get(rank).push(n);
+      lanes.get(rank).push(node);
     }
-    const positions = {};
     let y = 70;
     for (const rank of [...lanes.keys()].sort()) {
-      const row = lanes
-          .get(rank)
-          .sort((a, b) =>
-            a.name.localeCompare(b.name, "zh", { numeric: true }),
-          ),
-        cols = Math.min(3, row.length);
-      row.forEach(
+      const members = lanes
+        .get(rank)
+        .sort((a, b) => a.name.localeCompare(b.name, "zh", { numeric: true }));
+      const cols = Math.min(nodes.length <= 12 ? 6 : 4, members.length);
+      members.forEach(
         (n, i) =>
           (positions[n.id] = {
-            x: 110 + (i % cols) * 185 + (3 - cols) * 92,
-            y: y + Math.floor(i / cols) * 95,
+            x: 80 + (i % cols) * 155 + (6 - cols) * 77.5,
+            y: y + Math.floor(i / cols) * 100,
           }),
       );
-      y += Math.ceil(row.length / cols) * 95 + 90;
+      y += Math.ceil(members.length / cols) * 100 + 90;
     }
+    controllers.forEach(
+      (n, i) =>
+        (positions[n.id] = {
+          x: controllers.length === 1 ? 855 : i % 2 === 0 ? 80 : 855,
+          y: 70 + Math.floor(i / 2) * 100,
+        }),
+    );
     return positions;
   }
+  function detailVisible(open) {
+    const layout = $("networkGraph").parentElement,
+      changed = layout.classList.contains("has-selection") !== open;
+    layout.classList.toggle("has-selection", open);
+    if (changed)
+      requestAnimationFrame(() => {
+        if (cy) {
+          cy.resize();
+          cy.fit(undefined, 35);
+        }
+      });
+  }
+  $("graphDetail").addEventListener("click", (event) => {
+    if (event.target.closest("[data-close-detail]")) {
+      selected = null;
+      detailVisible(false);
+      cy?.elements().removeClass("dimmed");
+    }
+  });
   function selection() {
     let ns = model.nodes,
       scope = $("graphScope").value;
@@ -242,11 +267,11 @@
           "line-color": dark ? "#5d8594" : "#98b7be",
           "target-arrow-shape": "none",
           label: "data(label)",
-          "font-size": 9,
+          "font-size": 12,
           color: dark ? "#d5e9ed" : "#34515b",
           "text-background-color": dark ? "#17212c" : "#ffffff",
           "text-background-opacity": 0.9,
-          "text-background-padding": "3px",
+          "text-background-padding": "2px",
           "text-rotation": "autorotate",
         },
       },
@@ -320,7 +345,11 @@
         showEdge(selected.id);
       });
       cy.on("tap", (evt) => {
-        if (evt.target === cy) cy.elements().removeClass("dimmed");
+        if (evt.target === cy) {
+          cy.elements().removeClass("dimmed");
+          selected = null;
+          detailVisible(false);
+        }
       });
       cy.on("dragfree", "node", (evt) => {
         if (editing) {
@@ -355,14 +384,16 @@
     else if (selected?.kind === "edge") showEdge(selected.id);
   }
   function showNode(id) {
+    detailVisible(true);
     const n = model.nodes.find((n) => n.id === id);
     if (!n) return;
     const connected = model.edges.filter((x) => x.a === id || x.b === id);
     $("graphDetail").innerHTML =
-      `<h3>${e(n.name)}</h3><span class="badge">${state(n).label}</span><dl><dt>管理地址</dt><dd>${e(n.address || "未登记")}</dd><dt>区域 / 角色</dt><dd>${e(n.area || "未登记")} · ${e(n.role || "未登记")}</dd><dt>结构备注</dt><dd>${e(n.note || "无")}</dd></dl><a href="other-devices.html?device=${encodeURIComponent(id)}">查看连接与基础信息 →</a><h3 style="margin-top:18px">${connected.length} 条结构连线</h3>${connected.map((x) => `<button class="link-button" data-edge="${e(x.id)}">${e(x.a === id ? x.aPort : x.bPort)} → ${e(model.nodes.find((n) => n.id === (x.a === id ? x.b : x.a))?.name || "未知")}</button>`).join("")}${editing ? nodeEditor(n) : ""}`;
+      `<button class="quiet-button close-graph-detail" data-close-detail aria-label="关闭拓扑明细">收起</button><h3>${e(n.name)}</h3><span class="badge">${state(n).label}</span><dl><dt>管理地址</dt><dd>${e(n.address || "未登记")}</dd><dt>区域 / 角色</dt><dd>${e(n.area || "未登记")} · ${e(n.role || "未登记")}</dd><dt>结构备注</dt><dd>${e(n.note || "无")}</dd></dl><a href="other-devices.html?device=${encodeURIComponent(id)}">查看连接与基础信息 →</a><h3 style="margin-top:18px">${connected.length} 条结构连线</h3>${connected.map((x) => `<button class="link-button" data-edge="${e(x.id)}">${e(x.a === id ? x.aPort : x.bPort)} → ${e(model.nodes.find((n) => n.id === (x.a === id ? x.b : x.a))?.name || "未知")}</button>`).join("")}${editing ? nodeEditor(n) : ""}`;
     bindDetail();
   }
   function showEdge(id) {
+    detailVisible(true);
     const x = model.edges.find((x) => x.id === id);
     if (!x) return;
     const a = model.nodes.find((n) => n.id === x.a),
@@ -370,7 +401,7 @@
       p = port(x),
       ev = evidence(x);
     $("graphDetail").innerHTML =
-      `<h3>链路明细</h3><dl><dt>观察端</dt><dd>${e(a?.name)}<br>${e(x.aPort || "端口未登记")}</dd><dt>另一端</dt><dd>${e(b?.name)}<br>${e(x.bPort || "端口未登记")}</dd><dt>观察端 RX / TX</dt><dd>${rate(p.rxBps)} / ${rate(p.txBps)}</dd><dt>接口带宽</dt><dd>${Number.isFinite(p.speedMbps) ? p.speedMbps + " Mbps" : "未取得"}</dd><dt>接口利用率（双向较高值）</dt><dd>${Number.isFinite(p.utilization) ? p.utilization + "%" : "未取得"}</dd><dt>本区间新增入错 / 出错</dt><dd>${p.deltaInErrors ?? "—"} / ${p.deltaOutErrors ?? "—"}</dd><dt>流量采样</dt><dd>${date(p.at)} · ${e(p.reason || p.rateReason || "有效差值")}</dd><dt>最近 24 小时流量</dt><dd><div style="height:160px"><canvas id="linkTrafficChart" aria-label="链路历史收发速率" role="img"></canvas></div><span id="linkHistoryMessage" class="small">读取历史…</span></dd><dt>关系证据</dt><dd>${e(ev.label)}<br>${date(ev.at)}</dd></dl>${editing ? `<label>观察端口<input id="edgePortA" value="${e(x.aPort)}"></label><label>另一端口<input id="edgePortB" value="${e(x.bPort)}"></label><label>备注<input id="edgeNote" value="${e(x.note)}"></label><button id="applyEdge">应用修改</button><button id="removeEdge">从草案移除此连线</button>` : ""}`;
+      `<button class="quiet-button close-graph-detail" data-close-detail aria-label="关闭拓扑明细">收起</button><h3>链路明细</h3><dl><dt>观察端</dt><dd>${e(a?.name)}<br>${e(x.aPort || "端口未登记")}</dd><dt>另一端</dt><dd>${e(b?.name)}<br>${e(x.bPort || "端口未登记")}</dd><dt>观察端 RX / TX</dt><dd>${rate(p.rxBps)} / ${rate(p.txBps)}</dd><dt>接口带宽</dt><dd>${Number.isFinite(p.speedMbps) ? p.speedMbps + " Mbps" : "未取得"}</dd><dt>接口利用率（双向较高值）</dt><dd>${Number.isFinite(p.utilization) ? p.utilization + "%" : "未取得"}</dd><dt>本区间新增入错 / 出错</dt><dd>${p.deltaInErrors ?? "—"} / ${p.deltaOutErrors ?? "—"}</dd><dt>流量采样</dt><dd>${date(p.at)} · ${e(p.reason || p.rateReason || "有效差值")}</dd><dt>最近 24 小时流量</dt><dd><div style="height:160px"><canvas id="linkTrafficChart" aria-label="链路历史收发速率" role="img"></canvas></div><span id="linkHistoryMessage" class="small">读取历史…</span></dd><dt>关系证据</dt><dd>${e(ev.label)}<br>${date(ev.at)}</dd></dl>${editing ? `<label>观察端口<input id="edgePortA" value="${e(x.aPort)}"></label><label>另一端口<input id="edgePortB" value="${e(x.bPort)}"></label><label>备注<input id="edgeNote" value="${e(x.note)}"></label><button id="applyEdge">应用修改</button><button id="removeEdge">从草案移除此连线</button>` : ""}`;
     void linkHistory(x, a);
     if (editing) {
       $("applyEdge").onclick = () => {
@@ -513,6 +544,7 @@
     if (!editing) draw(!cy);
   }
   $("graphScope").onchange = () => {
+    detailVisible(false);
     focus = null;
     selected = null;
     $("graphQuery").value = "";
@@ -548,6 +580,7 @@
   $("graphZoomOut").onclick = () =>
     cy && cy.zoom(Math.max(0.2, cy.zoom() / 1.25));
   $("addTopologyNode").onclick = () => {
+    detailVisible(true);
     const candidates = (data.relations?.nodes || []).filter(
       (n) => !model.nodes.some((x) => x.id === n.id),
     );
