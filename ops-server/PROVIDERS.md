@@ -54,3 +54,11 @@ ssh -N -L 127.0.0.1:15000:127.0.0.1:15000 -L 127.0.0.1:18084:127.0.0.1:18084 ope
 结束时先运行 `export_evidence.py --cached` 汇总本轮已保存的来源，再运行 `campaign_report.py --campaign <本轮标识>` 固化差异与端口结果。API 缓存中保留各来源自己的时间，任务结束时间只说明本轮处理结束。一次性任务停用后恢复常规观察 timer，完整回执仍保留在私有 campaign 目录。
 
 页面的“查看本轮归档”读取 `campaign-summary.json` 和受保护的不可变明细，后续常规采样不改变这轮验收数字。重新运行报告命令只发布已保存的结果，也可显式使用 `--publish-saved`。归档展示本轮时间范围，各来源的实际采集时间仍分别保留。常规汇总和归档均不表示所有端点在同一时刻在线。
+
+## 大型 VLAN 表与无线关联
+
+若调试回执确认完整发现阻塞在 VLAN 成员表，可在站点私有 `source-profiles.json` 中为已登记键选择 `{"example":{"netdisco":"interfaces-fdb","librenms":"interfaces-fdb"}}`，也可以仅配置其中一个平台。此配置仅改变观察平台的一次读取范围：Netdisco 从当前安装版本的 worker 列表中排除 `Discover::VLANs`；LibreNMS 保留 `ports`、`discovery-protocols`、`fdb-table` 及网关所需 `arp-table`，不再重复完整 `vlans` 模块。身份、接口、端口属性及 MAC 采集保留。它不更改交换机 VLAN，不关闭表项完整性保护，也不增加轮询预算。默认来源仍为 `full`；页面将受限来源标为“接口与 MAC 完成”，并明示完整 VLAN 成员关系未采集。后续如需该项，应另排维护窗口，原超时回执保留。
+
+ArubaOS 控制器的 `dot11*` 接口按无线 AP 及射频解析。该关联来自控制器用户表，经 Netdisco 的接口元数据映射到 AP 名称，页面独立筛选，不纳入唯一交换机接入口数量。共享口、无线关联、单向 LLDP 邻居和普通有线接入分别保留证据时刻。参考 [Netdisco 的读取配置与 worker 范围](https://github.com/netdisco/netdisco/wiki/Configuration)及 [SNMP::Info 的 Aruba 适配说明](https://metacpan.org/pod/SNMP::Info::Layer3::Aruba)。
+
+Netdisco 默认会过滤互联方向后面的节点，LibreNMS 的 FDB 接口保留这些转发记录。两者的原始行数不等价，修复超时后也不应期待计数相同。复核固定一组标识时，优先沿已知下游链路补读，并将新回执与原轮次时间分开；未再见到的旧 MAC 不自动标离线。后续报告按有线单地址、共享口、无线 AP、网络邻居分别计数，这些分类均不能单独替代物理直连证据。

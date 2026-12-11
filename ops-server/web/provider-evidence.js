@@ -76,7 +76,7 @@ function renderSources() {
         ' ' +
         Object.values(s.sources)
           .map((p) => statuses[p.pollStatus] || p.pollStatus)
-          .join(' ')
+          .join(' ') + ' ' + Object.values(s.sources).flatMap((p) => p.omissions || []).join(' ')
       )
         .toLowerCase()
         .includes(sourceQuery),
@@ -95,7 +95,8 @@ function renderSources() {
       name.append(anchor(seed.nativeId, seed.display));
       const plat = text('td', platformLabel(id));
       small(plat, d.versions?.[id] || '');
-      const quality = text('td', statuses[s.pollStatus] || '当前未知');
+      const quality = text('td', s.pollStatus === 'ok' && s.collectionScope === 'interfaces-fdb' ? '接口与 MAC 完成' : statuses[s.pollStatus] || '当前未知');
+      for (const omission of s.omissions || []) small(quality, omission);
       small(quality, '观测于 ' + date(s.observedAt));
       if (s.apiIssue) {
         small(quality, 'API ' + s.apiIssue + '，当前待复核');
@@ -143,7 +144,7 @@ function renderSources() {
     }
   }
   ui('sourceHint').textContent =
-    '同一管理域内，按观察设备、VLAN、MAC 和端口核对。两边的原始行数各自统计。地址记录不能直接换算成设备台数。本地取证窗口 ' +
+    '同一管理域内，按观察设备、VLAN、MAC 和端口核对。Netdisco 节点视图会过滤互联方向，LibreNMS FDB 保留转发记录，原始行数不能直接比大小。地址记录不能直接换算成设备台数。本地取证窗口 ' +
     date(d.snapshotAt) +
     '。';
   bad = d.devices.reduce((n, s) => n + Object.values(s.sources).filter((p) => p.apiIssue).length, 0);
@@ -186,13 +187,14 @@ function matches(r) {
     if (prov && !(prov === 'near' ? l.near : Object.hasOwn(l.reports, prov))) return false;
     if (direction === 'unique') return r.locationStatus === '唯一接入口线索' && l.accessHint;
     if (direction === 'edge') return l.accessHint;
+    if (direction === 'wireless') return l.attachment === 'wireless';
     if (direction === 'transit') return /互联|共享/.test(l.direction);
     return true;
   });
   if (!locs.length) return false;
   const q = ui('query').value.trim().toLowerCase();
   if (!q) return true;
-  return [r.id, r.vendor || '', r.vlan == null ? '' : String(r.vlan), ...locs.map((l) => l.port)].some((v) =>
+  return [r.id, r.vendor || '', r.vlan == null ? '' : String(r.vlan), ...locs.flatMap((l) => [l.port, l.accessPoint || ''])].some((v) =>
     String(v).toLowerCase().includes(q),
   );
 }
@@ -289,6 +291,7 @@ function showSelected(r) {
       s = seeds.get(l.seed);
     if (s) ob.append(anchor(s.nativeId, s.display));
     small(ob, l.port);
+    if (l.attachment === 'wireless') small(ob, 'AP ' + (l.accessPoint || '待解析') + (l.radio ? ' · 射频 ' + l.radio : ''));
     row.append(
       ob,
       text('td', l.direction),
@@ -327,8 +330,9 @@ async function refresh() {
     if (!Array.isArray(detail.records)) throw Error('invalid');
     if (!state.summary) {
       const params = new URL(location.href).searchParams;
-      if (['edge', 'unique', 'transit'].includes(params.get('direction')))
+      if (['edge', 'unique', 'transit', 'wireless'].includes(params.get('direction')))
         ui('direction').value = params.get('direction');
+      if (params.get('q')) ui('query').value = params.get('q').slice(0, 150);
       if (['known', 'unknown'].includes(params.get('binding'))) ui('binding').value = params.get('binding');
     }
     const chosen = ui('seed').value;
@@ -390,6 +394,7 @@ async function campaignStatus() {
     const d = await read('data/relations/provider-batch.json');
     if (d.schema !== 1 || !Number.isInteger(d.total)) return;
     ui('campaign').hidden = false;
+    ui('campaignTitle').textContent = d.state === 'complete' ? '全网轮次归档' : '全网分批取数';
     ui('campaignProgress').max = d.total;
     ui('campaignProgress').value = d.completed;
     const states = { running: '采集中', waiting: '等待错峰窗口', complete: '本轮取数已结束' };
@@ -439,3 +444,30 @@ setInterval(() => {
   if (!document.hidden) campaignStatus();
 }, 15000);
 refresh();
+
+async function investigationStatus() {
+  try {
+    const d = await read('data/relations/provider-investigation.json');
+    if (d.schema !== 1 || !Array.isArray(d.items)) return;
+    ui('investigation').hidden = false;
+    ui('investigationSummary').textContent = d.summary;
+    ui('investigationScope').textContent = d.scope;
+    ui('investigationFindings').replaceChildren(...d.findings.map((v) => text('li', v)));
+    const body = ui('investigationRows');
+    body.replaceChildren();
+    for (const item of d.items) {
+      const row = text('tr'), id = text('td'), evidence = text('td');
+      const link = text('a', item.id);
+      link.href = 'provider-evidence.html?campaign=last&q=' + encodeURIComponent(item.id) + '#directory';
+      id.append(link);
+      for (const e of item.evidence || []) {
+        evidence.append(text('div', e.location));
+        small(evidence, e.method + ' · ' + date(e.at));
+      }
+      if (!item.evidence?.length) evidence.append(text('span', '仍待确认'));
+      row.append(id, text('td', item.originalReason), evidence, text('td', item.missing));
+      body.append(row);
+    }
+  } catch { /* A follow-up investigation is optional. */ }
+}
+investigationStatus();

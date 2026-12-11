@@ -11,6 +11,8 @@ import threading
 import time
 
 from adapters import EvidenceError, LocalAPI, timestamp
+from collection_profile import command as nd_command, receipt as nd_receipt
+from collection_profile import libre_modules
 from sample import DASH, SITE, STATE, ADD_PHP, budget, execute, load, now, save
 
 PROGRESS = DASH / "data/relations/provider-batch.json"
@@ -41,6 +43,7 @@ def observe(queue, secret, seed, platform, campaign_start, retry=False):
     ip = seed["ip"]
     previous = queue.get(seed["key"], {}).get(platform, {})
     result = dict(at=start, status="running", steps=[], lastSuccessAt=previous.get("lastSuccessAt"))
+    result.update(nd_receipt(seed, provider=platform))
 
     def commit():
         with IO_LOCK:
@@ -93,7 +96,7 @@ def observe(queue, secret, seed, platform, campaign_start, retry=False):
                 value = execute(
                     operation,
                     "opsobs-nd-backend",
-                    ["/home/netdisco/bin/netdisco-do", operation, "-d", ip],
+                    nd_command(seed, operation),
                     remaining,
                     [seed],
                     secret,
@@ -105,9 +108,7 @@ def observe(queue, secret, seed, platform, campaign_start, retry=False):
                 payload = json.dumps({"ip": ip, "ro": secret})
             else:
                 args = ["/opt/librenms/lnms", "device:discover", ip, "--no-ansi", "--no-interaction"]
-                for mod in ["ports", "vlans", "discovery-protocols", "fdb-table"] + (
-                    ["arp-table"] if seed["key"] == "core" else []
-                ):
+                for mod in libre_modules(seed):
                     args += ["-m", mod]
                 payload = None
             value = execute(

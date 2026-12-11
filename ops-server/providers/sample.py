@@ -14,6 +14,8 @@ from datetime import datetime
 from pathlib import Path
 
 from adapters import EvidenceError, LocalAPI, timestamp
+from collection_profile import command as nd_command, receipt as nd_receipt
+from collection_profile import libre_modules
 
 ROOT = Path("/var/lib/ops-observers")
 SITE = ROOT / "site"
@@ -214,7 +216,7 @@ def main():
                         "netdisco",
                         op,
                         "opsobs-nd-backend",
-                        ["/home/netdisco/bin/netdisco-do", op, "-d", ip],
+                        nd_command(seed, op),
                         "netdisco",
                         None,
                     )
@@ -230,9 +232,7 @@ def main():
                     json.dumps({"ip": ip, "ro": sec}),
                 )
             )
-            mods = ["ports", "vlans", "discovery-protocols", "fdb-table"] + (
-                ["arp-table"] if seed["key"] == "core" else []
-            )
+            mods = libre_modules(seed)
             args = ["/opt/librenms/lnms", "device:discover", ip, "--no-ansi", "--no-interaction"]
             for mod in mods:
                 args.extend(["-m", mod])
@@ -244,6 +244,7 @@ def main():
                 continue
             prev = receipts.setdefault(seed["key"], {}).get(platform, {})
             report = dict(at=now(), status="running", steps=[], lastSuccessAt=prev.get("lastSuccessAt"))
+            report.update(nd_receipt(seed, provider=platform))
             first_nd = False
             if platform == "netdisco":
                 try:

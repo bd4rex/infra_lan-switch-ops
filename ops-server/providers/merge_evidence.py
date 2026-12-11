@@ -73,6 +73,8 @@ def summary_stats(m):
             "lastSuccessAt",
             "linkIssue",
             "arpIssue",
+            "collectionScope",
+            "omissions",
         )
     }
 
@@ -242,6 +244,10 @@ def aggregate(seeds, cache, native, native_state, secret):
                 )
                 where["reports"][prov] = newest(where["reports"].get(prov), row["at"])
                 where["flagged"] = where["flagged"] or row.get("inter", False)
+                if row.get("attachment") == "wireless":
+                    where["attachment"] = "wireless"
+                    where["accessPoint"] = public_label(secret, row.get("accessPoint"))
+                    where["radio"] = row.get("radio")
             nodesets[sk, prov] = exact
             report["sources"][prov]["aligned"] = len(exact) if src.get("raw") is not None else None
             report["sources"][prov]["allLinkRows"] = (
@@ -302,7 +308,9 @@ def aggregate(seeds, cache, native, native_state, secret):
         c["ipHints"] = len(pp["ips"])
         for (sk, pk), loc in sorted(locations[key].items()):
             sid = by_seed[sk]["managedId"]
-            if (
+            if loc.get("attachment") == "wireless":
+                reason = "无线 AP 关联"
+            elif (
                 (sid, pk) in inter
                 or loc["flagged"]
                 or re.match(r"^(bagg|ragg|po\d|trk\d|lag\d|aggregate)", pk)

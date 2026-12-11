@@ -41,6 +41,16 @@ def compare(nd, ln, native=None, state=None, issue=None):
 
 
 class Providers(unittest.TestCase):
+    def test_wireless_radio_is_not_a_wired_access_port(self):
+        native = {"nodes": [dict(id="device", category="基础设备", tier=2)]}
+        wireless = dict(row(), attachment="wireless", accessPoint="LAB-AP", radio="1")
+        _, records, _, _, counts = compare([wireless], [wireless], native)
+        self.assertEqual(counts["uniquePortKeys"], 0)
+        loc = records[0]["locations"][0]
+        self.assertEqual(loc["direction"], "无线 AP 关联")
+        self.assertEqual(loc["accessPoint"], "LAB-AP")
+        self.assertFalse(loc["accessHint"])
+
     def test_two_access_ports_are_not_a_unique_location(self):
         native = {"nodes": [dict(id="device", category="基础设备", tier=2)]}
         left = [row(port="GE1/0/7"), row(port="GE1/0/8")]

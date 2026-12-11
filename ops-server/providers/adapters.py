@@ -139,6 +139,7 @@ def netdisco(api, seed, gateways):
         raise EvidenceError("平台尚无 MAC 学习表观测时间")
     raw = seq(api.get(base + "/nodes?active_only=true&port_context=true&include=ips,manufacturer"))
     ports, error = maybe(lambda: seq(api.get(base + "/ports")))
+    port_metadata = {label(p.get("port")): p for p in ports}
     rows = []
     links = []
     own_macs = set()
@@ -180,6 +181,9 @@ def netdisco(api, seed, gateways):
                 ips.append(ip)
         manufacturer = x.get("manufacturer")
         vendor = label(manufacturer.get("company")) if isinstance(manufacturer, dict) else ""
+        meta = port_metadata.get(port, {})
+        wireless = label(dev.get("os")).casefold() == "arubaos" and label(meta.get("type")).lower().startswith("dot11")
+        radio_match = re.fullmatch(r"(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}\.(\d+)", port)
         rows.append(
             dict(
                 mac=mac,
@@ -189,6 +193,9 @@ def netdisco(api, seed, gateways):
                 first=timestamp(x.get("time_first")),
                 ips=sorted(set(ips)),
                 vendor=vendor,
+                attachment="wireless" if wireless else "ethernet",
+                accessPoint=label(meta.get("name")) if wireless else None,
+                radio=radio_match[1] if wireless and radio_match else None,
                 inter=truth(x.get("port_is_uplink"))
                 or truth(x.get("neighbor_is_device"))
                 or bool(x.get("port_slave_of")),
