@@ -84,7 +84,7 @@ def pod(short, port, inner):
     inventory = json.loads(
         Path("/srv/ops-dashboard/collector/targets.json").read_text(encoding="utf-8-sig")
     )
-    if len(set(allow)) != 4 or not set(allow) <= {x["ip"] for x in inventory}:
+    if not allow or len(set(allow)) != len(allow) or not set(allow) <= {x["ip"] for x in inventory}:
         raise ValueError("source allowlist differs from registration")
     cmd = ["/usr/bin/nsenter", "-t", pid, "-n", "/usr/sbin/nft"]
     old = cli([*cmd, "list", "table", "inet", "ops_observer"], False)
@@ -95,7 +95,7 @@ def pod(short, port, inner):
  set registered { type ipv4_addr; elements = { %s }; }
  chain output { type filter hook output priority filter; policy drop;
    oifname "lo" accept
-   ct state established,related accept
+   meta l4proto tcp ct state established,related accept
    ip daddr @registered udp dport 161 accept
    ip daddr @registered icmp type echo-request accept
    ip daddr 10.0.2.3 udp dport 53 accept
@@ -117,6 +117,8 @@ def mount(src, dest, ro=False):
 
 def container(alias, podname, img, args=(), cmd=(), memory="640m", cpus="0.8"):
     name = PREFIX + alias
+    if alias == "nd-backend":
+        args = ["--init", *args]
     if exists("container", name):
         ownership("container", name)
         ctl("start", name)

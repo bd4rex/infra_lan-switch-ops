@@ -1,0 +1,9 @@
+[Unit]
+Description=Publish completed source batches and record baseline health (%i)
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -u -B /var/lib/ops-observers/bin/campaign_publish.py --campaign %i
+Nice=17
+CPUWeight=10
+IOWeight=10
+TimeoutStopSec=15

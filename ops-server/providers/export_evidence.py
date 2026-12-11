@@ -2,6 +2,7 @@
 """Publish only normalized, non-identifying evidence from local, read-only platform APIs."""
 
 import fcntl
+import argparse
 import hashlib
 import json
 import os
@@ -20,7 +21,9 @@ OUT = DASH / "data/relations"
 def local_key():
     path = SITE / "alias.key"
     try:
-        with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb") as f:
+        with os.fdopen(
+            os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb"
+        ) as f:
             f.write(secrets.token_bytes(32))
     except FileExistsError:
         pass
@@ -39,9 +42,15 @@ def history(records):
             )
             con.executemany(
                 "INSERT INTO history(id,first,last) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET first=min(first,excluded.first),last=max(last,excluded.last)",
-                ((r["id"], r.get("first") or r["last"], r["last"]) for r in records if r.get("last")),
+                (
+                    (r["id"], r.get("first") or r["last"], r["last"])
+                    for r in records
+                    if r.get("last")
+                ),
             )
-        times = dict((i, (f, l)) for i, f, l in con.execute("SELECT id,first,last FROM history"))
+        times = dict(
+            (i, (f, l)) for i, f, l in con.execute("SELECT id,first,last FROM history")
+        )
         for r in records:
             if r["id"] in times:
                 r["first"], r["last"] = times[r["id"]]
@@ -49,7 +58,7 @@ def history(records):
         con.close()
 
 
-def run():
+def run(cached=False, refresh_keys=None):
     STATE.mkdir(parents=True, mode=0o700, exist_ok=True)
     with (STATE / "export.lock").open("a") as lock:
         try:
@@ -69,8 +78,11 @@ def run():
             seed, provider = item
             k = seed["key"]
             event = jobs.get(k, {}).get(provider, {})
-            cached = previous.get(k, {}).get(provider, {})
+            cached_result = previous.get(k, {}).get(provider, {})
             try:
+                if cached or (refresh_keys is not None and k not in refresh_keys):
+                    result = dict(cached_result)
+                    return k, provider, result
                 if provider == "netdisco":
                     token = load(SITE / "net-api.json")["token"]
                     result = netdisco(LocalAPI(15000, token), seed, gateways)
@@ -79,15 +91,19 @@ def run():
                     result = librenms(LocalAPI(18084, token), seed, gateways)
                 result.update(apiAt=at, apiIssue=None)
             except (EvidenceError, OSError, TypeError, KeyError, ValueError) as ex:
-                result = dict(cached)
+                result = dict(cached_result)
                 result["apiIssue"] = (
-                    str(ex) if isinstance(ex, EvidenceError) else "本机来源配置或数据不可用"
+                    str(ex)
+                    if isinstance(ex, EvidenceError)
+                    else "本机来源配置或数据不可用"
                 )
             status = event.get("status", "unverified")
             if (
                 status == "running"
                 and event.get("at")
-                and (datetime.now().astimezone() - datetime.fromisoformat(event["at"])).total_seconds()
+                and (
+                    datetime.now().astimezone() - datetime.fromisoformat(event["at"])
+                ).total_seconds()
                 > 300
             ):
                 status = "timeout"
@@ -129,24 +145,49 @@ def run():
             "registered": linked,
             "versions": load(SITE / "versions.json", {}),
             "lastCycle": load(STATE / "last-cycle.json", {}),
-            "schedule": "每小时轮完四个登记来源；基础与扩展巡检优先",
+            "schedule": "本轮扩展至登记全网；既有巡检优先，常规轮转按单独清单",
+            "campaign": load(OUT / "provider-batch.json", {}),
         }
         save(STATE / "normalized.json", cache)
         save(STATE / "candidate-map.json", dict(generatedAt=at, items=lookup))
         save(OUT / "provider-evidence.json", summary, 0o644)
         # The summary references a completed immutable file. Retain recent versions for readers mid-request.
-        for f in sorted(folder.glob("candidates-*.json"), key=lambda p: p.stat().st_mtime, reverse=True)[
-            4:
-        ]:
-            if f != detail and f.parent == folder and len(f.stem) == 31:
+        protected = set(load(STATE / "protected-snapshots.json", []))
+        for f in sorted(
+            folder.glob("candidates-*.json"),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )[4:]:
+            if (
+                f != detail
+                and f.name not in protected
+                and f.parent == folder
+                and len(f.stem) == 31
+            ):
                 f.unlink(missing_ok=True)
         print(
             json.dumps(
-                {"sources": len(seeds), "counts": counts, "snapshot": signature}, ensure_ascii=False
+                {"sources": len(seeds), "counts": counts, "snapshot": signature},
+                ensure_ascii=False,
             )
         )
 
 
 if __name__ == "__main__":
     os.umask(0o077)
-    run()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--cached", action="store_true", help="只重新汇总已取得的 API 缓存"
+    )
+    parser.add_argument(
+        "--refresh", nargs="*", help="只刷新给定登记键，其他来源保留缓存"
+    )
+    parser.add_argument(
+        "--latest", action="store_true", help="只刷新最近常规轮转的一台来源"
+    )
+    args = parser.parse_args()
+    keys = set(args.refresh) if args.refresh is not None else None
+    if args.latest:
+        key = load(STATE / "last-cycle.json", {}).get("seed")
+        keys = {key} if key else set()
+    run(args.cached, keys)

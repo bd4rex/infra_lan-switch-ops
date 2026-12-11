@@ -1,0 +1,11 @@
+[Unit]
+Description=One staggered pass over registered network devices (%i)
+After=ops-observer@netdisco.service ops-observer@librenms.service
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -u -B /var/lib/ops-observers/bin/campaign.py --campaign %i --workers 4
+Nice=15
+IOSchedulingClass=idle
+CPUWeight=15
+IOWeight=15
+TimeoutStartSec=6h

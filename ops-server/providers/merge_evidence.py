@@ -336,6 +336,19 @@ def aggregate(seeds, cache, native, native_state, secret):
                 near_keys.add(key)
             loc["accessHint"] = reason == "接入层单地址方向" and loc["near"]
             c["locations"].append(loc)
+        hints = [loc for loc in c["locations"] if loc["accessHint"]]
+        possible = {
+            (loc["seed"], port_key(loc["port"]))
+            for loc in c["locations"]
+            if loc["direction"] == "接入层单地址方向"
+        }
+        c["locationStatus"] = (
+            "唯一接入口线索"
+            if len(hints) == 1 and len(possible) == 1
+            else "多处接入口线索"
+            if hints
+            else "转发或缺测"
+        )
         if c["registeredId"]:
             known[c["registeredId"]].append(key)
         if len(mac_vlans[scope, m]) > 1:
@@ -346,6 +359,8 @@ def aggregate(seeds, cache, native, native_state, secret):
         registeredIds=len(known),
         unmatched=sum(c["registeredId"] is None for c in candidates.values()),
         accessHints=sum(any(loc["accessHint"] for loc in c["locations"]) for c in candidates.values()),
+        uniquePortKeys=sum(c["locationStatus"] == "唯一接入口线索" for c in candidates.values()),
+        ambiguousPortKeys=sum(c["locationStatus"] == "多处接入口线索" for c in candidates.values()),
         bothSources=len(dual_keys),
         nearBoth=len(near_keys),
         associatedIp=sum(c["ipHints"] > 0 for c in candidates.values()),

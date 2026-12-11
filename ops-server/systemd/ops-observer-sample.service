@@ -5,7 +5,7 @@ After=ops-observer@netdisco.service ops-observer@librenms.service
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/python3 -B /var/lib/ops-observers/bin/sample.py
-ExecStartPost=/usr/bin/python3 -B /var/lib/ops-observers/bin/export_evidence.py
+ExecStartPost=/usr/bin/python3 -B /var/lib/ops-observers/bin/export_evidence.py --latest
 Nice=15
 IOSchedulingClass=idle
 CPUWeight=15
