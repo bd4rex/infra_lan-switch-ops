@@ -1,0 +1,9 @@
+[Unit]
+Description=Update campus endpoint search index from existing provider cache
+[Timer]
+OnCalendar=*-*-* *:00,05,10,15,20,25,30,35,40,45,50,55:30
+AccuracySec=5s
+Persistent=false
+Unit=ops-endpoint-index.service
+[Install]
+WantedBy=timers.target

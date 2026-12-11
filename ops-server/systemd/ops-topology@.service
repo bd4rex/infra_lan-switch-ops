@@ -1,0 +1,16 @@
+[Unit]
+Description=Maintained campus topology API (%i)
+After=network.target
+[Service]
+User=%i
+ExecStart=/usr/bin/python3 -B /srv/ops-dashboard/ui-server/topology_api.py
+Restart=on-failure
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/srv/ops-dashboard/topology /srv/ops-dashboard/relations/metrics-state
+RestrictAddressFamilies=AF_INET AF_UNIX
+[Install]
+WantedBy=multi-user.target

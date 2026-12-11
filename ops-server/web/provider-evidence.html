@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>开源来源对照 · 内网运维平台</title>
+    <title>来源核对 · 校园网络</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="relations.css" />
     <script src="provider-evidence.js" defer></script>
@@ -85,16 +85,24 @@
         }
       }
     </style>
+    <link rel="stylesheet" href="shell.css" />
+    <script src="shell.js" defer></script>
   </head>
-  <body>
-    <header>
-      <div class="head"><a href="other-devices.html">← 其他设备与连接关系</a><span>内网运维平台</span></div>
+  <body data-page="providers">
+    <header class="legacy-header" hidden>
+      <div class="head">
+        <a href="other-devices.html">← 其他设备与连接关系</a
+        ><span>内网运维平台</span>
+      </div>
     </header>
     <main>
       <section class="intro">
         <div>
-          <h1>设备发现<span>来源对照</span></h1>
-          <p>核对 Netdisco、LibreNMS 和本地巡检在同一设备上读到的 VLAN、地址与端口。</p>
+          <h1>来源<span>核对</span></h1>
+          <p>
+            核对 Netdisco、LibreNMS 和本地巡检在同一设备上读到的
+            VLAN、地址与端口。
+          </p>
         </div>
         <button id="refresh" type="button">刷新数据</button>
       </section>
@@ -123,7 +131,11 @@
         <h2>地址记录与观察位置</h2>
         <p id="directionHint" class="small"></p>
         <div class="controls">
-          <label>搜索代号、厂商、VLAN 或端口<input id="query" type="search" autocomplete="off" /></label
+          <label
+            >搜索代号、厂商、VLAN 或端口<input
+              id="query"
+              type="search"
+              autocomplete="off" /></label
           ><label>观察设备<select id="seed"></select></label
           ><label
             >数据来源<select id="platform">
@@ -163,7 +175,8 @@
           </table>
         </div>
         <div class="pager">
-          <button id="prev">上一页</button><span id="pages"></span><button id="next">下一页</button>
+          <button id="prev">上一页</button><span id="pages"></span
+          ><button id="next">下一页</button>
         </div>
         <div class="detail-box" id="selected" aria-live="polite"></div>
       </section>
@@ -190,8 +203,8 @@
           <dd>
             同一管理域、观察设备、VLAN、MAC
             与规范化端口均一致，计为同口记录。两个平台本轮读数有效，两个表项距汇总均在两小时以内且彼此相差不超过
-            10 分钟时计入“10
-            分钟内”。LibreNMS 的表项时间取最后更新时间，稳定条目可能早于本次采集。双方读取同一交换机可以交叉校验读表结果，物理直连仍需原页的双端邻居或现场线缆证据。
+            10 分钟时计入“10 分钟内”。LibreNMS
+            的表项时间取最后更新时间，稳定条目可能早于本次采集。双方读取同一交换机可以交叉校验读表结果，物理直连仍需原页的双端邻居或现场线缆证据。
           </dd>
           <dt>平台口径</dt>
           <dd>
@@ -200,7 +213,8 @@
           </dd>
           <dt>地址与方向</dt>
           <dd>
-            同域且有明确 VLAN 的 MAC 使用本机稳定代号，缺 VLAN 的记录按观察设备隔离。互联、聚合及同口多 MAC
+            同域且有明确 VLAN 的 MAC 使用本机稳定代号，缺 VLAN
+            的记录按观察设备隔离。互联、聚合及同口多 MAC
             的记录展示为方向。厂商前缀、地址线索和首次/最近见到时间均保留证据含义。
           </dd>
           <dt>缺测</dt>

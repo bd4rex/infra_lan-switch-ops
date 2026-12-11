@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>无线网络 · 校园网络</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="shell.css" />
+    <link rel="stylesheet" href="dashboard.css" />
+    <link rel="stylesheet" href="wireless.css" />
+    <script src="vendor/chart.umd.js" defer></script>
+    <script src="charts.js" defer></script>
+    <script src="ops-model.js" defer></script>
+    <script src="shell.js" defer></script>
+    <script src="wireless.js" defer></script>
+  </head>
+  <body data-page="wireless">
+    <main id="main">
+      <div class="page-heading">
+        <div>
+          <div class="eyebrow">WIRELESS NETWORK</div>
+          <h1>无线网络</h1>
+          <p>从控制器到 AP、射频和终端，逐层核对在线、负载与无线质量。</p>
+        </div>
+        <button id="refresh">刷新数据</button>
+      </div>
+      <div id="status" role="status" class="small">正在读取无线观测…</div>
+      <div id="controllers" class="controller-grid"></div>
+      <div id="metrics" class="metrics"></div>
+      <div class="wireless-tabs" role="tablist" aria-label="无线层次">
+        <button role="tab" id="tab-aps" aria-selected="true" data-view="aps">
+          AP 清单</button
+        ><button
+          role="tab"
+          id="tab-radios"
+          aria-selected="false"
+          data-view="radios"
+        >
+          射频状态</button
+        ><button
+          role="tab"
+          id="tab-stations"
+          aria-selected="false"
+          data-view="stations"
+        >
+          终端关联
+        </button>
+      </div>
+      <div class="toolbar">
+        <label
+          >搜索<input
+            id="query"
+            type="search"
+            placeholder="AP 名称 / IP / MAC / SSID / 位置" /></label
+        ><label
+          >控制器<select id="controller">
+            <option value="">两套无线</option>
+          </select></label
+        ><label id="stateLabel"
+          >AP 状态<select id="state">
+            <option value="">全部状态</option>
+            <option value="online">本轮在线</option>
+            <option value="offline">离线 / 本轮未见</option>
+            <option value="unknown">状态待核</option>
+          </select></label
+        ><label
+          >排序<select id="sort">
+            <option value="attention">需关注优先</option>
+            <option value="name">按名称</option>
+            <option value="clients">终端数量</option>
+            <option value="traffic">收发流量</option>
+          </select></label
+        ><button id="reset" class="quiet-button">重置</button
+        ><span id="count" class="result-count" role="status"></span>
+      </div>
+      <div
+        class="table-wrap"
+        role="tabpanel"
+        id="wirelessPanel"
+        aria-labelledby="tab-aps"
+      >
+        <table>
+          <thead id="tableHead"></thead>
+          <tbody id="tableBody"></tbody>
+        </table>
+      </div>
+      <div class="pager">
+        <button id="prev">上一页</button><span id="pages"></span
+        ><button id="next">下一页</button>
+      </div>
+      <details class="panel">
+        <summary>各表覆盖与时间</summary>
+        <div class="scroller">
+          <table>
+            <thead>
+              <tr>
+                <th>控制器 / 表</th>
+                <th>状态</th>
+                <th>行数</th>
+                <th>观测时间</th>
+              </tr>
+            </thead>
+            <tbody id="coverage"></tbody>
+          </table>
+        </div>
+      </details>
+      <p class="app-foot">
+        终端关联不等于认证成功或业务可用。Aruba 的 wlanStaRSSI 在此版本 MIB
+        中表示 SNR；厂商原始速率值单独标注。采集缺测时保留原时间。
+      </p>
+    </main>
+    <dialog class="device-dialog" id="apDialog" aria-labelledby="apTitle">
+      <div class="drawer-head">
+        <div>
+          <div class="eyebrow">ACCESS POINT</div>
+          <h2 id="apTitle"></h2>
+          <p id="apSubtitle"></p>
+        </div>
+        <button id="closeAP">关闭</button>
+      </div>
+      <div id="apDetail"></div>
+    </dialog>
+  </body>
+</html>

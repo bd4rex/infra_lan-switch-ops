@@ -1,519 +1,1269 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>内网网络设备盘点 · 运行状态</title>
-<style>
-  :root{
-    --bg:#0b0f14; --panel:#121820; --panel2:#161d27; --line:#232c38; --line2:#2c3846;
-    --text:#e6edf3; --muted:#8b98a8; --dim:#5f6d7e;
-    --accent:#4c9aff; --ok:#35c46f; --warn:#e3b341; --bad:#f85149; --info:#7aa2d6;
-  }
-  *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--text);
-    font-family:"PingFang SC","Microsoft YaHei","Hiragino Sans GB",system-ui,-apple-system,sans-serif;
-    font-size:14px;line-height:1.6;-webkit-font-smoothing:antialiased}
-  a{color:var(--accent);text-decoration:none}
-  header{padding:28px 32px 20px;border-bottom:1px solid var(--line);
-    background:linear-gradient(180deg,#0e1620 0%,#0b0f14 100%)}
-  h1{margin:0 0 6px;font-size:22px;font-weight:600;letter-spacing:.5px}
-  h1 span{color:var(--accent)}
-  .sub{color:var(--muted);font-size:13px}
-  .chips{margin-top:14px;display:flex;flex-wrap:wrap;gap:8px}
-  .chip{font-size:12px;color:var(--muted);background:var(--panel);border:1px solid var(--line);
-    border-radius:20px;padding:4px 11px}
-  .chip b{color:var(--text);font-weight:500}
-  main{max-width:1280px;margin:0 auto;padding:24px 32px 80px}
-  section{margin-bottom:34px}
-  h2{font-size:15px;font-weight:600;margin:0 0 14px;color:var(--text);
-    display:flex;align-items:center;gap:9px}
-  h2::before{content:"";width:3px;height:14px;background:var(--accent);border-radius:2px}
-  h2 .hint{font-weight:400;font-size:12px;color:var(--dim)}
-  /* KPI */
-  .kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:12px}
-  .kpi{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
-  .kpi .v{font-size:26px;font-weight:600;line-height:1.2;font-variant-numeric:tabular-nums}
-  .kpi .l{font-size:12px;color:var(--muted);margin-top:2px}
-  .kpi .x{font-size:11px;color:var(--dim);margin-top:6px}
-  .kpi.warn .v{color:var(--warn)} .kpi.bad .v{color:var(--bad)} .kpi.ok .v{color:var(--ok)}
-  /* overview */
-  .ov{display:grid;grid-template-columns:1.15fr 1fr;gap:14px}
-  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
-  .card h3{margin:0 0 12px;font-size:13px;color:var(--muted);font-weight:500}
-  .stack{display:flex;height:26px;border-radius:6px;overflow:hidden;background:#0d1219}
-  .stack div{height:100%;position:relative}
-  .legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:12px;font-size:12px;color:var(--muted)}
-  .legend i{width:9px;height:9px;border-radius:2px;display:inline-block;margin-right:6px}
-  .rows{display:flex;flex-direction:column;gap:9px}
-  .row{display:flex;align-items:center;gap:10px;font-size:12.5px}
-  .row .nm{width:132px;color:var(--muted);flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .row .bar{flex:1;height:8px;background:#0d1219;border-radius:4px;overflow:hidden}
-  .row .bar i{display:block;height:100%;background:var(--accent);border-radius:4px;opacity:.75}
-  .row .n{width:34px;text-align:right;color:var(--text);font-variant-numeric:tabular-nums}
-  /* findings */
-  .find{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--dim);
-    border-radius:8px;margin-bottom:10px;overflow:hidden}
-  .find.hi{border-left-color:var(--bad)} .find.mid{border-left-color:var(--warn)} .find.lo{border-left-color:var(--info)}
-  .find .hd{display:flex;align-items:center;gap:10px;padding:13px 16px;cursor:pointer;user-select:none}
-  .find .lv{font-size:11px;padding:2px 8px;border-radius:4px;flex:none;font-weight:600}
-  .lv.hi{background:rgba(248,81,73,.14);color:#ff8177}
-  .lv.mid{background:rgba(227,179,65,.14);color:var(--warn)}
-  .lv.lo{background:rgba(122,162,214,.14);color:#9dbde3}
-  .find .t{font-weight:500;font-size:14px;flex:1}
-  .find .arw{color:var(--dim);font-size:11px;transition:.2s}
-  .find.open .arw{transform:rotate(90deg)}
-  .find .bd{display:none;padding:0 16px 16px;font-size:13px;color:#c3ccd8}
-  .find.open .bd{display:block}
-  .find .bd p{margin:0 0 10px}
-  .kv{display:grid;grid-template-columns:76px 1fr;gap:8px 12px;font-size:12.5px}
-  .kv .k{color:var(--dim)}
-  .kv .v{color:#c8d2de}
-  .ev{margin:0;padding-left:0;list-style:none}
-  .ev li{position:relative;padding-left:14px;margin-bottom:5px;color:#b9c4d1;font-size:12.5px}
-  .ev li::before{content:"";position:absolute;left:2px;top:9px;width:4px;height:4px;border-radius:50%;background:var(--dim)}
-  /* topology */
-  .topo-wrap{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 6px 2px;overflow:auto}
-  svg text{font-family:inherit}
-  /* table */
-  .toolbar{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px;align-items:center}
-  input[type=search],select{background:var(--panel2);border:1px solid var(--line2);color:var(--text);
-    border-radius:7px;padding:7px 11px;font-size:13px;font-family:inherit;outline:none}
-  input[type=search]{width:240px}
-  input[type=search]:focus,select:focus{border-color:var(--accent)}
-  .btn{background:var(--panel2);border:1px solid var(--line2);color:var(--muted);border-radius:7px;
-    padding:7px 12px;font-size:12.5px;cursor:pointer;font-family:inherit}
-  .btn.on{background:rgba(76,154,255,.14);border-color:rgba(76,154,255,.5);color:#a8c8f5}
-  .cnt{font-size:12px;color:var(--dim);margin-left:auto}
-  table{width:100%;border-collapse:collapse;font-size:13px}
-  thead th{position:sticky;top:0;background:#0f151d;color:var(--muted);font-weight:500;font-size:12px;
-    text-align:left;padding:10px 10px;border-bottom:1px solid var(--line2);white-space:nowrap;z-index:2;cursor:pointer}
-  thead th:hover{color:var(--text)}
-  tbody td{padding:9px 10px;border-bottom:1px solid #1a222c;white-space:nowrap;font-variant-numeric:tabular-nums;
-    max-width:210px;overflow:hidden;text-overflow:ellipsis}
-  tbody tr{cursor:pointer}
-  tbody tr:hover{background:#151d27}
-  .mono{font-family:Consolas,"SF Mono",Menlo,monospace;font-size:12px}
-  .nmcell{font-weight:500}
-  .tag{font-size:11px;padding:1px 7px;border-radius:4px;background:#1b2430;color:var(--muted);border:1px solid var(--line2)}
-  .st{display:inline-flex;align-items:center;gap:6px;font-size:12.5px}
-  .dot{width:7px;height:7px;border-radius:50%;flex:none}
-  .dot.ok{background:var(--ok)} .dot.warn{background:var(--warn)} .dot.bad{background:var(--bad)}
-  .pbar{width:64px;height:6px;background:#0d1219;border-radius:3px;display:inline-block;vertical-align:middle;overflow:hidden}
-  .pbar i{display:block;height:100%;background:var(--accent);opacity:.7}
-  /* drawer */
-  #mask{position:fixed;inset:0;background:rgba(0,0,0,.5);opacity:0;pointer-events:none;transition:.18s;z-index:40}
-  #mask.on{opacity:1;pointer-events:auto}
-  #drawer{position:fixed;top:0;right:0;height:100%;width:600px;max-width:94vw;background:#0f141b;
-    border-left:1px solid var(--line2);transform:translateX(100%);transition:.22s;z-index:50;
-    display:flex;flex-direction:column}
-  #drawer.on{transform:none}
-  .dh{padding:18px 20px 14px;border-bottom:1px solid var(--line);display:flex;align-items:flex-start;gap:12px}
-  .dh .x{margin-left:auto;background:none;border:none;color:var(--dim);font-size:20px;cursor:pointer;line-height:1}
-  .db{overflow:auto;padding:16px 20px 40px}
-  .dg{display:grid;grid-template-columns:repeat(2,1fr);gap:10px 14px;margin-bottom:18px}
-  .dg div{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:9px 12px}
-  .dg .k{font-size:11px;color:var(--dim)}
-  .dg .v{font-size:13px;margin-top:2px;word-break:break-all}
-  .pt{width:100%;font-size:12px}
-  .pt td{padding:6px 8px;border-bottom:1px solid #1a222c;white-space:nowrap}
-  .pt th{font-size:11px;color:var(--dim);font-weight:500;text-align:left;padding:6px 8px;border-bottom:1px solid var(--line2);position:sticky;top:0;background:#0f141b}
-  .sw{display:flex;gap:8px;margin:14px 0 8px;align-items:center}
-  .note{font-size:12px;color:var(--dim);line-height:1.8}
-  .note b{color:var(--muted);font-weight:500}
-  ul.plain{margin:0;padding-left:18px;color:#b0bccb;font-size:12.5px}
-  ul.plain li{margin-bottom:4px}
-  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-  @media(max-width:1080px){.kpis{grid-template-columns:repeat(3,1fr)}.ov{grid-template-columns:1fr}.grid2{grid-template-columns:1fr}}
-  ::-webkit-scrollbar{width:10px;height:10px}
-  ::-webkit-scrollbar-thumb{background:#243040;border-radius:6px}
-  ::-webkit-scrollbar-track{background:transparent}
-</style>
-</head>
-<body>
-<header>
-  <h1>内网网络设备盘点 · <span>运行状态总览</span></h1>
-  <div class="sub">有线 / 无线网络 · 只读 SNMP 采集 · 单一快照</div>
-  <div class="chips" id="chips"></div>
-<a href="other-devices.html" style="color:#93c8ff">其他设备与连接关系 →</a>
-</header>
-<main>
-  <section><div class="kpis" id="kpis"></div></section>
-
-  <section>
-    <h2>设备构成与健康分布</h2>
-    <div class="ov">
-      <div class="card">
-        <h3>按角色分层</h3>
-        <div class="stack" id="stack"></div>
-        <div class="legend" id="stackLegend"></div>
-        <h3 style="margin-top:20px">健康状态</h3>
-        <div class="rows" id="statusRows"></div>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>历史资产台账 · 校园网络</title>
+    <style>
+      :root {
+        --bg: #0b0f14;
+        --panel: #121820;
+        --panel2: #161d27;
+        --line: #232c38;
+        --line2: #2c3846;
+        --text: #e6edf3;
+        --muted: #8b98a8;
+        --dim: #5f6d7e;
+        --accent: #4c9aff;
+        --ok: #35c46f;
+        --warn: #e3b341;
+        --bad: #f85149;
+        --info: #7aa2d6;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family:
+          "PingFang SC",
+          "Microsoft YaHei",
+          "Hiragino Sans GB",
+          system-ui,
+          -apple-system,
+          sans-serif;
+        font-size: 14px;
+        line-height: 1.6;
+        -webkit-font-smoothing: antialiased;
+      }
+      a {
+        color: var(--accent);
+        text-decoration: none;
+      }
+      header {
+        padding: 28px 32px 20px;
+        border-bottom: 1px solid var(--line);
+        background: linear-gradient(180deg, #0e1620 0%, #0b0f14 100%);
+      }
+      h1 {
+        margin: 0 0 6px;
+        font-size: 22px;
+        font-weight: 600;
+        letter-spacing: 0.5px;
+      }
+      h1 span {
+        color: var(--accent);
+      }
+      .sub {
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .chips {
+        margin-top: 14px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .chip {
+        font-size: 12px;
+        color: var(--muted);
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 20px;
+        padding: 4px 11px;
+      }
+      .chip b {
+        color: var(--text);
+        font-weight: 500;
+      }
+      main {
+        max-width: 1280px;
+        margin: 0 auto;
+        padding: 24px 32px 80px;
+      }
+      section {
+        margin-bottom: 34px;
+      }
+      h2 {
+        font-size: 15px;
+        font-weight: 600;
+        margin: 0 0 14px;
+        color: var(--text);
+        display: flex;
+        align-items: center;
+        gap: 9px;
+      }
+      h2::before {
+        content: "";
+        width: 3px;
+        height: 14px;
+        background: var(--accent);
+        border-radius: 2px;
+      }
+      h2 .hint {
+        font-weight: 400;
+        font-size: 12px;
+        color: var(--dim);
+      }
+      /* KPI */
+      .kpis {
+        display: grid;
+        grid-template-columns: repeat(6, 1fr);
+        gap: 12px;
+      }
+      .kpi {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 14px 16px;
+      }
+      .kpi .v {
+        font-size: 26px;
+        font-weight: 600;
+        line-height: 1.2;
+        font-variant-numeric: tabular-nums;
+      }
+      .kpi .l {
+        font-size: 12px;
+        color: var(--muted);
+        margin-top: 2px;
+      }
+      .kpi .x {
+        font-size: 11px;
+        color: var(--dim);
+        margin-top: 6px;
+      }
+      .kpi.warn .v {
+        color: var(--warn);
+      }
+      .kpi.bad .v {
+        color: var(--bad);
+      }
+      .kpi.ok .v {
+        color: var(--ok);
+      }
+      /* overview */
+      .ov {
+        display: grid;
+        grid-template-columns: 1.15fr 1fr;
+        gap: 14px;
+      }
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 16px 18px;
+      }
+      .card h3 {
+        margin: 0 0 12px;
+        font-size: 13px;
+        color: var(--muted);
+        font-weight: 500;
+      }
+      .stack {
+        display: flex;
+        height: 26px;
+        border-radius: 6px;
+        overflow: hidden;
+        background: #0d1219;
+      }
+      .stack div {
+        height: 100%;
+        position: relative;
+      }
+      .legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 14px;
+        margin-top: 12px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .legend i {
+        width: 9px;
+        height: 9px;
+        border-radius: 2px;
+        display: inline-block;
+        margin-right: 6px;
+      }
+      .rows {
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 12.5px;
+      }
+      .row .nm {
+        width: 132px;
+        color: var(--muted);
+        flex: none;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .row .bar {
+        flex: 1;
+        height: 8px;
+        background: #0d1219;
+        border-radius: 4px;
+        overflow: hidden;
+      }
+      .row .bar i {
+        display: block;
+        height: 100%;
+        background: var(--accent);
+        border-radius: 4px;
+        opacity: 0.75;
+      }
+      .row .n {
+        width: 34px;
+        text-align: right;
+        color: var(--text);
+        font-variant-numeric: tabular-nums;
+      }
+      /* findings */
+      .find {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-left: 3px solid var(--dim);
+        border-radius: 8px;
+        margin-bottom: 10px;
+        overflow: hidden;
+      }
+      .find.hi {
+        border-left-color: var(--bad);
+      }
+      .find.mid {
+        border-left-color: var(--warn);
+      }
+      .find.lo {
+        border-left-color: var(--info);
+      }
+      .find .hd {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 13px 16px;
+        cursor: pointer;
+        user-select: none;
+      }
+      .find .lv {
+        font-size: 11px;
+        padding: 2px 8px;
+        border-radius: 4px;
+        flex: none;
+        font-weight: 600;
+      }
+      .lv.hi {
+        background: rgba(248, 81, 73, 0.14);
+        color: #ff8177;
+      }
+      .lv.mid {
+        background: rgba(227, 179, 65, 0.14);
+        color: var(--warn);
+      }
+      .lv.lo {
+        background: rgba(122, 162, 214, 0.14);
+        color: #9dbde3;
+      }
+      .find .t {
+        font-weight: 500;
+        font-size: 14px;
+        flex: 1;
+      }
+      .find .arw {
+        color: var(--dim);
+        font-size: 11px;
+        transition: 0.2s;
+      }
+      .find.open .arw {
+        transform: rotate(90deg);
+      }
+      .find .bd {
+        display: none;
+        padding: 0 16px 16px;
+        font-size: 13px;
+        color: #c3ccd8;
+      }
+      .find.open .bd {
+        display: block;
+      }
+      .find .bd p {
+        margin: 0 0 10px;
+      }
+      .kv {
+        display: grid;
+        grid-template-columns: 76px 1fr;
+        gap: 8px 12px;
+        font-size: 12.5px;
+      }
+      .kv .k {
+        color: var(--dim);
+      }
+      .kv .v {
+        color: #c8d2de;
+      }
+      .ev {
+        margin: 0;
+        padding-left: 0;
+        list-style: none;
+      }
+      .ev li {
+        position: relative;
+        padding-left: 14px;
+        margin-bottom: 5px;
+        color: #b9c4d1;
+        font-size: 12.5px;
+      }
+      .ev li::before {
+        content: "";
+        position: absolute;
+        left: 2px;
+        top: 9px;
+        width: 4px;
+        height: 4px;
+        border-radius: 50%;
+        background: var(--dim);
+      }
+      /* topology */
+      .topo-wrap {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 8px 6px 2px;
+        overflow: auto;
+      }
+      svg text {
+        font-family: inherit;
+      }
+      /* table */
+      .toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-bottom: 12px;
+        align-items: center;
+      }
+      input[type="search"],
+      select {
+        background: var(--panel2);
+        border: 1px solid var(--line2);
+        color: var(--text);
+        border-radius: 7px;
+        padding: 7px 11px;
+        font-size: 13px;
+        font-family: inherit;
+        outline: none;
+      }
+      input[type="search"] {
+        width: 240px;
+      }
+      input[type="search"]:focus,
+      select:focus {
+        border-color: var(--accent);
+      }
+      .btn {
+        background: var(--panel2);
+        border: 1px solid var(--line2);
+        color: var(--muted);
+        border-radius: 7px;
+        padding: 7px 12px;
+        font-size: 12.5px;
+        cursor: pointer;
+        font-family: inherit;
+      }
+      .btn.on {
+        background: rgba(76, 154, 255, 0.14);
+        border-color: rgba(76, 154, 255, 0.5);
+        color: #a8c8f5;
+      }
+      .cnt {
+        font-size: 12px;
+        color: var(--dim);
+        margin-left: auto;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+      }
+      thead th {
+        position: sticky;
+        top: 0;
+        background: #0f151d;
+        color: var(--muted);
+        font-weight: 500;
+        font-size: 12px;
+        text-align: left;
+        padding: 10px 10px;
+        border-bottom: 1px solid var(--line2);
+        white-space: nowrap;
+        z-index: 2;
+        cursor: pointer;
+      }
+      thead th:hover {
+        color: var(--text);
+      }
+      tbody td {
+        padding: 9px 10px;
+        border-bottom: 1px solid #1a222c;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+        max-width: 210px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      tbody tr {
+        cursor: pointer;
+      }
+      tbody tr:hover {
+        background: #151d27;
+      }
+      .mono {
+        font-family: Consolas, "SF Mono", Menlo, monospace;
+        font-size: 12px;
+      }
+      .nmcell {
+        font-weight: 500;
+      }
+      .tag {
+        font-size: 11px;
+        padding: 1px 7px;
+        border-radius: 4px;
+        background: #1b2430;
+        color: var(--muted);
+        border: 1px solid var(--line2);
+      }
+      .st {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12.5px;
+      }
+      .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        flex: none;
+      }
+      .dot.ok {
+        background: var(--ok);
+      }
+      .dot.warn {
+        background: var(--warn);
+      }
+      .dot.bad {
+        background: var(--bad);
+      }
+      .pbar {
+        width: 64px;
+        height: 6px;
+        background: #0d1219;
+        border-radius: 3px;
+        display: inline-block;
+        vertical-align: middle;
+        overflow: hidden;
+      }
+      .pbar i {
+        display: block;
+        height: 100%;
+        background: var(--accent);
+        opacity: 0.7;
+      }
+      /* drawer */
+      #mask {
+        position: fixed;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.5);
+        opacity: 0;
+        pointer-events: none;
+        transition: 0.18s;
+        z-index: 40;
+      }
+      #mask.on {
+        opacity: 1;
+        pointer-events: auto;
+      }
+      #drawer {
+        position: fixed;
+        top: 0;
+        right: 0;
+        height: 100%;
+        width: 600px;
+        max-width: 94vw;
+        background: #0f141b;
+        border-left: 1px solid var(--line2);
+        transform: translateX(100%);
+        transition: 0.22s;
+        z-index: 50;
+        display: flex;
+        flex-direction: column;
+      }
+      #drawer.on {
+        transform: none;
+      }
+      .dh {
+        padding: 18px 20px 14px;
+        border-bottom: 1px solid var(--line);
+        display: flex;
+        align-items: flex-start;
+        gap: 12px;
+      }
+      .dh .x {
+        margin-left: auto;
+        background: none;
+        border: none;
+        color: var(--dim);
+        font-size: 20px;
+        cursor: pointer;
+        line-height: 1;
+      }
+      .db {
+        overflow: auto;
+        padding: 16px 20px 40px;
+      }
+      .dg {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 10px 14px;
+        margin-bottom: 18px;
+      }
+      .dg div {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 9px 12px;
+      }
+      .dg .k {
+        font-size: 11px;
+        color: var(--dim);
+      }
+      .dg .v {
+        font-size: 13px;
+        margin-top: 2px;
+        word-break: break-all;
+      }
+      .pt {
+        width: 100%;
+        font-size: 12px;
+      }
+      .pt td {
+        padding: 6px 8px;
+        border-bottom: 1px solid #1a222c;
+        white-space: nowrap;
+      }
+      .pt th {
+        font-size: 11px;
+        color: var(--dim);
+        font-weight: 500;
+        text-align: left;
+        padding: 6px 8px;
+        border-bottom: 1px solid var(--line2);
+        position: sticky;
+        top: 0;
+        background: #0f141b;
+      }
+      .sw {
+        display: flex;
+        gap: 8px;
+        margin: 14px 0 8px;
+        align-items: center;
+      }
+      .note {
+        font-size: 12px;
+        color: var(--dim);
+        line-height: 1.8;
+      }
+      .note b {
+        color: var(--muted);
+        font-weight: 500;
+      }
+      ul.plain {
+        margin: 0;
+        padding-left: 18px;
+        color: #b0bccb;
+        font-size: 12.5px;
+      }
+      ul.plain li {
+        margin-bottom: 4px;
+      }
+      .grid2 {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 14px;
+      }
+      @media (max-width: 1080px) {
+        .kpis {
+          grid-template-columns: repeat(3, 1fr);
+        }
+        .ov {
+          grid-template-columns: 1fr;
+        }
+        .grid2 {
+          grid-template-columns: 1fr;
+        }
+      }
+      ::-webkit-scrollbar {
+        width: 10px;
+        height: 10px;
+      }
+      ::-webkit-scrollbar-thumb {
+        background: #243040;
+        border-radius: 6px;
+      }
+      ::-webkit-scrollbar-track {
+        background: transparent;
+      }
+    </style>
+    <link rel="stylesheet" href="shell.css" />
+    <script src="shell.js" defer></script>
+  </head>
+  <body data-page="inventory">
+    <header class="legacy-header">
+      <h1>历史资产台账</h1>
+      <div class="sub">
+        此页是历史盘点快照，状态与计数不代表当前网络。当前状态请查看「设备状态」。
       </div>
-      <div class="card">
-        <h3>型号与厂商</h3>
-        <div class="rows" id="vendorRows"></div>
-        <div id="verNote" class="note" style="margin-top:14px"></div>
+      <div class="chips" id="chips"></div>
+      <a href="other-devices.html" style="color: #93c8ff"
+        >其他设备与连接关系 →</a
+      >
+    </header>
+    <main>
+      <section><div class="kpis" id="kpis"></div></section>
+
+      <section>
+        <h2>设备构成与健康分布</h2>
+        <div class="ov">
+          <div class="card">
+            <h3>按角色分层</h3>
+            <div class="stack" id="stack"></div>
+            <div class="legend" id="stackLegend"></div>
+            <h3 style="margin-top: 20px">健康状态</h3>
+            <div class="rows" id="statusRows"></div>
+          </div>
+          <div class="card">
+            <h3>型号与厂商</h3>
+            <div class="rows" id="vendorRows"></div>
+            <div id="verNote" class="note" style="margin-top: 14px"></div>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <h2>
+          需要留意的地方
+          <span class="hint">按影响排序，点击展开证据与建议</span>
+        </h2>
+        <div id="findings"></div>
+      </section>
+
+      <section>
+        <h2>
+          拓扑概览
+          <span class="hint"
+            >依据历史盘点展示层级，线条为布局示意；接入层按楼栋聚合，连线颜色对应所属汇聚</span
+          >
+        </h2>
+        <div class="topo-wrap"><div id="topo"></div></div>
+      </section>
+
+      <section>
+        <h2>设备清单 <span class="hint">点击任意一行查看端口级明细</span></h2>
+        <div class="toolbar">
+          <input
+            type="search"
+            id="q"
+            placeholder="搜索 设备名 / IP / 型号 / 区域…"
+          />
+          <select id="fRole">
+            <option value="">全部角色</option>
+          </select>
+          <select id="fVendor">
+            <option value="">全部厂商</option>
+          </select>
+          <select id="fStatus">
+            <option value="">全部状态</option>
+          </select>
+          <select id="fSort">
+            <option value="name">按名称</option>
+            <option value="uptime">按运行时长</option>
+            <option value="err">按错误计数</option>
+            <option value="ports">按端口数</option>
+            <option value="score">按评分</option>
+          </select>
+          <button class="btn" id="onlyWarn">只看注意项</button>
+          <span class="cnt" id="cnt"></span>
+        </div>
+        <div class="card" style="padding: 0; overflow: auto; max-height: 620px">
+          <table id="tbl">
+            <thead>
+              <tr>
+                <th>设备</th>
+                <th>管理地址</th>
+                <th>角色</th>
+                <th>型号</th>
+                <th>版本</th>
+                <th>区域</th>
+                <th>运行时长</th>
+                <th>端口 up/总</th>
+                <th>错误计数</th>
+                <th>状态</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section>
+        <h2>采集口径与未覆盖项</h2>
+        <div class="grid2">
+          <div class="card">
+            <h3>这次是怎么查的</h3>
+            <div class="note" id="method"></div>
+          </div>
+          <div class="card">
+            <h3>本次未取得，需要补的证据</h3>
+            <ul class="plain" id="gaps"></ul>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <div id="mask"></div>
+    <aside id="drawer">
+      <div class="dh">
+        <div style="flex: 1">
+          <div id="dName" style="font-size: 17px; font-weight: 600"></div>
+          <div
+            id="dSub"
+            style="font-size: 12px; color: var(--muted); margin-top: 3px"
+          ></div>
+        </div>
+        <button class="x" id="dClose">×</button>
       </div>
-    </div>
-  </section>
+      <div class="db" id="dBody"></div>
+    </aside>
 
-  <section>
-    <h2>需要留意的地方 <span class="hint">按影响排序，点击展开证据与建议</span></h2>
-    <div id="findings"></div>
-  </section>
+    <script src="data/inventory-source.js"></script>
+    <script>
+      (function () {
+        if (typeof DATA === "undefined") {
+          const host = document.querySelector("main") || document.body;
+          const note = document.createElement("p");
+          note.textContent =
+            "尚未载入本站的私有盘点数据。可从其他设备页查看单独发布的关系证据。";
+          const link = document.createElement("a");
+          link.href = "other-devices.html";
+          link.textContent = "其他设备与关联";
+          host.replaceChildren(note, link);
+          return;
+        }
+        const $ = (s) => document.querySelector(s),
+          $$ = (s) => [...document.querySelectorAll(s)];
+        const S = DATA.summary,
+          M = DATA.meta;
+        const esc = (s) =>
+          String(s == null ? "" : s).replace(
+            /[&<>"]/g,
+            (c) =>
+              ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c],
+          );
+        const days = (d) =>
+          d >= 1 ? d.toFixed(1) + " 天" : (d * 24).toFixed(1) + " 小时";
+        const nf = (n) => n.toLocaleString("en-US");
+        const stCls = (s) =>
+          s === "正常" ? "ok" : s === "注意" ? "warn" : "bad";
 
-  <section>
-    <h2>拓扑概览 <span class="hint">依据历史盘点展示层级，线条为布局示意；接入层按楼栋聚合，连线颜色对应所属汇聚</span></h2>
-    <div class="topo-wrap"><div id="topo"></div></div>
-  </section>
+        // 顶部信息
+        $("#chips").innerHTML = [
+          ["采集时间", M.scannedAt],
+          ["采集方式", "SNMP v2c 只读"],
+          ["范围", "6 个管理网段 + 邻居逐跳"],
+          ["写入操作", "无"],
+        ]
+          .map(([k, v]) => `<div class="chip">${k} <b>${esc(v)}</b></div>`)
+          .join("");
 
-  <section>
-    <h2>设备清单 <span class="hint">点击任意一行查看端口级明细</span></h2>
-    <div class="toolbar">
-      <input type="search" id="q" placeholder="搜索 设备名 / IP / 型号 / 区域…">
-      <select id="fRole"><option value="">全部角色</option></select>
-      <select id="fVendor"><option value="">全部厂商</option></select>
-      <select id="fStatus"><option value="">全部状态</option></select>
-      <select id="fSort">
-        <option value="name">按名称</option>
-        <option value="uptime">按运行时长</option>
-        <option value="err">按错误计数</option>
-        <option value="ports">按端口数</option>
-        <option value="score">按评分</option>
-      </select>
-      <button class="btn" id="onlyWarn">只看注意项</button>
-      <span class="cnt" id="cnt"></span>
-    </div>
-    <div class="card" style="padding:0;overflow:auto;max-height:620px">
-      <table id="tbl">
-        <thead><tr>
-          <th>设备</th><th>管理地址</th><th>角色</th><th>型号</th><th>版本</th>
-          <th>区域</th><th>运行时长</th><th>端口 up/总</th><th>错误计数</th><th>状态</th>
-        </tr></thead>
-        <tbody></tbody>
-      </table>
-    </div>
-  </section>
+        // KPI
+        const kpis = [
+          {
+            v: S.deviceTotal,
+            l: "纳管网络设备",
+            x: "交换机 + 无线控制器",
+            c: "",
+          },
+          {
+            v: S.byStatus["正常"] || 0,
+            l: "状态正常",
+            x: "无异常信号",
+            c: "ok",
+          },
+          {
+            v: S.byStatus["注意"] || 0,
+            l: "状态注意",
+            x: "有需跟进项",
+            c: "warn",
+          },
+          {
+            v: S.apVisible,
+            l: "LLDP 可见 AP",
+            x: "未纳入 SNMP 管理",
+            c: "warn",
+          },
+          {
+            v: S.unmanaged,
+            l: "未纳管设备",
+            x: "TP-Link / 其他品牌",
+            c: "bad",
+          },
+          {
+            v: nf(S.arpTotal),
+            l: "ARP 缓存条目",
+            x: S.arpSeg + " 个网段有记录",
+            c: "",
+          },
+        ];
+        $("#kpis").innerHTML = kpis
+          .map(
+            (k) =>
+              `<div class="kpi ${k.c}"><div class="v">${typeof k.v === "number" ? nf(k.v) : k.v}</div><div class="l">${k.l}</div><div class="x">${k.x}</div></div>`,
+          )
+          .join("");
 
-  <section>
-    <h2>采集口径与未覆盖项</h2>
-    <div class="grid2">
-      <div class="card">
-        <h3>这次是怎么查的</h3>
-        <div class="note" id="method"></div>
-      </div>
-      <div class="card">
-        <h3>本次未取得，需要补的证据</h3>
-        <ul class="plain" id="gaps"></ul>
-      </div>
-    </div>
-  </section>
-</main>
+        // 角色堆叠
+        const roleOrder = [
+          "核心交换机",
+          "汇聚交换机",
+          "接入交换机(有线楼栋)",
+          "接入交换机(无线楼栋)",
+          "无线控制器(AC)",
+          "无线控制器",
+        ];
+        const roleColor = {
+          核心交换机: "#4c9aff",
+          汇聚交换机: "#6fd3c7",
+          "接入交换机(有线楼栋)": "#8b7bec",
+          "接入交换机(无线楼栋)": "#c88be0",
+          "无线控制器(AC)": "#e3b341",
+          无线控制器: "#d9a441",
+        };
+        const total = S.deviceTotal;
+        $("#stack").innerHTML = roleOrder
+          .filter((r) => S.byRole[r])
+          .map(
+            (r) =>
+              `<div title="${r} ${S.byRole[r]} 台" style="width:${(S.byRole[r] / total) * 100}%;background:${roleColor[r]}"></div>`,
+          )
+          .join("");
+        $("#stackLegend").innerHTML = roleOrder
+          .filter((r) => S.byRole[r])
+          .map(
+            (r) =>
+              `<span><i style="background:${roleColor[r]}"></i>${r} ${S.byRole[r]}</span>`,
+          )
+          .join("");
 
-<div id="mask"></div>
-<aside id="drawer">
-  <div class="dh">
-    <div style="flex:1">
-      <div id="dName" style="font-size:17px;font-weight:600"></div>
-      <div id="dSub" style="font-size:12px;color:var(--muted);margin-top:3px"></div>
-    </div>
-    <button class="x" id="dClose">×</button>
-  </div>
-  <div class="db" id="dBody"></div>
-</aside>
+        $("#statusRows").innerHTML = [
+          ["正常", "ok"],
+          ["注意", "warn"],
+          ["需处理", "bad"],
+        ]
+          .filter(([k]) => S.byStatus[k])
+          .map(
+            ([k, c]) =>
+              `<div class="row"><span class="nm">${k}</span><span class="bar"><i style="width:${(S.byStatus[k] / total) * 100}%;background:var(--${c})"></i></span><span class="n">${S.byStatus[k]}</span></div>`,
+          )
+          .join("");
 
-<script src="data/inventory-source.js"></script>
-<script>
-(function(){
-  if (typeof DATA === 'undefined') {
-    const host=document.querySelector('main')||document.body;
-    const note=document.createElement('p');
-    note.textContent='尚未载入本站的私有盘点数据。可从其他设备页查看单独发布的关系证据。';
-    const link=document.createElement('a');link.href='other-devices.html';link.textContent='其他设备与关联';
-    host.replaceChildren(note,link);return;
-  }
-  const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
-  const S=DATA.summary, M=DATA.meta;
-  const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-  const days=d=>(d>=1?d.toFixed(1)+' 天':(d*24).toFixed(1)+' 小时');
-  const nf=n=>n.toLocaleString('en-US');
-  const stCls=s=>s==='正常'?'ok':s==='注意'?'warn':'bad';
+        // 厂商
+        const vm = {};
+        DATA.devices.forEach((d) => {
+          const k = d.vendor + " " + d.model;
+          vm[k] = (vm[k] || 0) + 1;
+        });
+        const vtop = Object.entries(vm)
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 8);
+        const vmax = vtop[0][1];
+        $("#vendorRows").innerHTML = vtop
+          .map(
+            ([k, v]) =>
+              `<div class="row"><span class="nm" title="${esc(k)}">${esc(k)}</span><span class="bar"><i style="width:${(v / vmax) * 100}%"></i></span><span class="n">${v}</span></div>`,
+          )
+          .join("");
+        $("#verNote").innerHTML =
+          "固件版本存在多分支并存，详见下方「需要留意」。";
 
-  // 顶部信息
-  $('#chips').innerHTML=[
-    ['采集时间',M.scannedAt],
-    ['采集方式','SNMP v2c 只读'],
-    ['范围','6 个管理网段 + 邻居逐跳'],
-    ['写入操作','无']
-  ].map(([k,v])=>`<div class="chip">${k} <b>${esc(v)}</b></div>`).join('');
-
-  // KPI
-  const kpis=[
-    {v:S.deviceTotal,l:'纳管网络设备',x:'交换机 + 无线控制器',c:''},
-    {v:S.byStatus['正常']||0,l:'状态正常',x:'无异常信号',c:'ok'},
-    {v:S.byStatus['注意']||0,l:'状态注意',x:'有需跟进项',c:'warn'},
-    {v:S.apVisible,l:'LLDP 可见 AP',x:'未纳入 SNMP 管理',c:'warn'},
-    {v:S.unmanaged,l:'未纳管设备',x:'TP-Link / 其他品牌',c:'bad'},
-    {v:nf(S.arpTotal),l:'ARP 缓存条目',x:S.arpSeg+' 个网段有记录',c:''}
-  ];
-  $('#kpis').innerHTML=kpis.map(k=>`<div class="kpi ${k.c}"><div class="v">${typeof k.v==='number'?nf(k.v):k.v}</div><div class="l">${k.l}</div><div class="x">${k.x}</div></div>`).join('');
-
-  // 角色堆叠
-  const roleOrder=['核心交换机','汇聚交换机','接入交换机(有线楼栋)','接入交换机(无线楼栋)','无线控制器(AC)','无线控制器'];
-  const roleColor={'核心交换机':'#4c9aff','汇聚交换机':'#6fd3c7','接入交换机(有线楼栋)':'#8b7bec','接入交换机(无线楼栋)':'#c88be0','无线控制器(AC)':'#e3b341','无线控制器':'#d9a441'};
-  const total=S.deviceTotal;
-  $('#stack').innerHTML=roleOrder.filter(r=>S.byRole[r]).map(r=>
-    `<div title="${r} ${S.byRole[r]} 台" style="width:${S.byRole[r]/total*100}%;background:${roleColor[r]}"></div>`).join('');
-  $('#stackLegend').innerHTML=roleOrder.filter(r=>S.byRole[r]).map(r=>
-    `<span><i style="background:${roleColor[r]}"></i>${r} ${S.byRole[r]}</span>`).join('');
-
-  $('#statusRows').innerHTML=[['正常','ok'],['注意','warn'],['需处理','bad']].filter(([k])=>S.byStatus[k]).map(([k,c])=>
-    `<div class="row"><span class="nm">${k}</span><span class="bar"><i style="width:${S.byStatus[k]/total*100}%;background:var(--${c})"></i></span><span class="n">${S.byStatus[k]}</span></div>`).join('');
-
-  // 厂商
-  const vm={};
-  DATA.devices.forEach(d=>{const k=d.vendor+' '+d.model; vm[k]=(vm[k]||0)+1});
-  const vtop=Object.entries(vm).sort((a,b)=>b[1]-a[1]).slice(0,8);
-  const vmax=vtop[0][1];
-  $('#vendorRows').innerHTML=vtop.map(([k,v])=>
-    `<div class="row"><span class="nm" title="${esc(k)}">${esc(k)}</span><span class="bar"><i style="width:${v/vmax*100}%"></i></span><span class="n">${v}</span></div>`).join('');
-  $('#verNote').innerHTML='固件版本存在多分支并存，详见下方「需要留意」。';
-
-  // 发现
-  const lv={'高':['hi','hi'],'中':['mid','mid'],'提示':['lo','lo']};
-  const order={'高':0,'中':1,'提示':2};
-  const fs=DATA.findings.slice().sort((a,b)=>order[a.level]-order[b.level]);
-  $('#findings').innerHTML=fs.map((f,i)=>`
+        // 发现
+        const lv = { 高: ["hi", "hi"], 中: ["mid", "mid"], 提示: ["lo", "lo"] };
+        const order = { 高: 0, 中: 1, 提示: 2 };
+        const fs = DATA.findings
+          .slice()
+          .sort((a, b) => order[a.level] - order[b.level]);
+        $("#findings").innerHTML = fs
+          .map(
+            (f, i) => `
     <div class="find ${lv[f.level][0]}" data-i="${i}">
       <div class="hd"><span class="lv ${lv[f.level][1]}">${f.level}</span><span class="t">${esc(f.title)}</span><span class="arw">▶</span></div>
       <div class="bd">
         <p>${esc(f.detail)}</p>
-        <div class="kv"><div class="k">依据</div><div class="v"><ul class="ev">${f.ev.map(e=>`<li>${esc(e)}</li>`).join('')}</ul></div></div>
+        <div class="kv"><div class="k">依据</div><div class="v"><ul class="ev">${f.ev.map((e) => `<li>${esc(e)}</li>`).join("")}</ul></div></div>
         <div class="kv" style="margin-top:10px"><div class="k">建议</div><div class="v">${esc(f.act)}</div></div>
       </div>
-    </div>`).join('');
-  $$('.find .hd').forEach(h=>h.onclick=()=>h.parentElement.classList.toggle('open'));
-  $$('.find')[0].classList.add('open');
+    </div>`,
+          )
+          .join("");
+        $$(".find .hd").forEach(
+          (h) => (h.onclick = () => h.parentElement.classList.toggle("open")),
+        );
+        $$(".find")[0].classList.add("open");
 
-  // 拓扑
-  (function(){
-    const T=DATA.topology, W=1140;
-    const core=T.core[0]; if(!core) return;
-    const conv=T.conv;
-    const accParent0=T.accParent||{};
-    const clusterParent={};
-    Object.entries(T.acc).forEach(([area,arr])=>{
-      const cnt={}; arr.forEach(a=>{const p=accParent0[a.name]; if(p)cnt[p]=(cnt[p]||0)+1});
-      const best=Object.entries(cnt).sort((a,b)=>b[1]-a[1])[0];
-      clusterParent[area]=best?best[0]:null;
-    });
-    const convIdx={}; conv.forEach((c,i)=>convIdx[c.name]=i);
-    const clusters=Object.entries(T.acc).sort((a,b)=>{
-      const pa=clusterParent[a[0]]!=null?convIdx[clusterParent[a[0]]]:99;
-      const pb=clusterParent[b[0]]!=null?convIdx[clusterParent[b[0]]]:99;
-      if(pa!==pb)return pa-pb;
-      const na=parseInt(a[0]),nb=parseInt(b[0]);
-      if(!isNaN(na)&&!isNaN(nb))return na-nb; if(!isNaN(na))return -1; if(!isNaN(nb))return 1;
-      return a[0].localeCompare(b[0]);
-    });
-    const perRow=6, rows=Math.ceil(clusters.length/perRow);
-    const cw=172, ch=58, gap=16;
-    const startX=(W-perRow*cw-(perRow-1)*gap)/2;
-    const y0=48, y1=172, y2=330;
-    const H=y2+rows*(ch+gap)+10;
-    const node=(x,y,w,h,fill,stroke,r=7)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${fill}" stroke="${stroke}" stroke-width="1"/>`;
-    let s=`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" style="width:100%;height:auto;display:block;min-width:900px">`;
-    // 图例
-    s+=`<g font-size="11" fill="#5f6d7e"><circle cx="${W-250}" cy="16" r="4" fill="#35c46f"/><text x="${W-240}" y="20">正常</text>
-        <circle cx="${W-185}" cy="16" r="4" fill="#e3b341"/><text x="${W-175}" y="20">注意</text>
-        <text x="${W-120}" y="20">● 双链路</text></g>`;
-    // 核心
-    const cx=W/2-95;
-    s+=node(cx,y0,190,52,'#132132','#3d6ea8');
-    s+=`<text x="${W/2}" y="${y0+22}" text-anchor="middle" font-size="13.5" fill="#e6edf3" font-weight="600">${esc(core.name)} · 核心</text>
-        <text x="${W/2}" y="${y0+40}" text-anchor="middle" font-size="11" fill="#8b98a8">${esc(core.model||"型号未知")} · ${esc(core.ip)}</text>`;
-    // 无线控制器
-    const wl=T.wlc;
-    wl.forEach((w,i)=>{
-      const x=W-210, y=y0+i*62;
-      s+=node(x,y,190,50,'#1a1724','#5b4a86');
-      s+=`<text x="${x+95}" y="${y+21}" text-anchor="middle" font-size="12" fill="#e6edf3">${esc(w.name)}</text>
-          <text x="${x+95}" y="${y+38}" text-anchor="middle" font-size="10.5" fill="#8b98a8">${esc(w.model)} · ${esc(w.ip)}</text>`;
-      s+=`<path d="M ${x} ${y+25} C ${x-60} ${y+25}, ${cx+190} ${y0+26}, ${cx+190} ${y0+26}" stroke="#3a3350" stroke-width="1.4" fill="none" stroke-dasharray="4 3"/>`;
-    });
-    // 汇聚
-    const cname=T.convLabels||{};
-    const step=W/(conv.length+1);
-    conv.forEach((c,i)=>{
-      const x=step*(i+1)-82, y=y1;
-      c._x=x;
-      const pal=['#4c9aff','#6fd3c7','#8b7bec','#c88be0','#e3b341','#9dbde3'];
-      c._col=pal[i%pal.length]; c._i=i;
-      s+=node(x,y,164,50,'#131c19',c._col);
-      s+=`<text x="${x+82}" y="${y+21}" text-anchor="middle" font-size="11.5" fill="#e6edf3">${esc(cname[c.name]||c.name)}</text>
-          <text x="${x+82}" y="${y+38}" text-anchor="middle" font-size="10.5" fill="#8b98a8">${esc(c.model.split('-')[0])} · ${esc(c.ip)}</text>`;
-      s+=`<path d="M ${W/2} ${y0+52} C ${W/2} ${y0+110}, ${x+82} ${y1-58}, ${x+82} ${y1}" stroke="#2b4a63" stroke-width="1.6" fill="none"/>`;
-    });
-    // 接入集群
-    const parentOf={};
-    clusters.forEach(([area,arr])=>{
-      const cnt={}; arr.forEach(a=>{});
-    });
-    clusters.forEach(([area,arr],i)=>{
-      const col=i%perRow, row=Math.floor(i/perRow);
-      const x=startX+col*(cw+gap), y=y2+row*(ch+gap);
-      const warn=arr.filter(a=>a.status!=='正常').length;
-      const apSet=new Set(); arr.forEach(a=>(a.aps||[]).forEach(n=>apSet.add(n)));
-      const ap=apSet.size;
-      const p=clusterParent[area]; const pc=conv.find(c=>c.name===p);
-      const pcCol=pc?pc._col:'#2c3846';
-      if(pc&&pc._x!=null){
-        const busY=y1+62+pc._i*9, clx=x+cw/2;
-        s+=`<path d="M ${pc._x+82} ${y1+50} V ${busY} H ${clx} V ${y}" stroke="${pcCol}" stroke-width="1.1" fill="none" opacity=".33"/>`;
-      }
-      s+=`<g class="cnode" data-area="${esc(area)}" style="cursor:pointer">`;
-      s+=node(x,y,cw,ch,'#111820',warn?'#7a6220':pcCol+'99');
-      s+=`<text x="${x+12}" y="${y+22}" font-size="12" fill="#e6edf3" font-weight="500">${esc(area)}</text>`;
-      s+=`<text x="${x+12}" y="${y+40}" font-size="10.5" fill="#8b98a8">${arr.length} 台 · AP ${ap}</text>`;
-      s+=`<circle cx="${x+cw-14}" cy="${y+16}" r="4" fill="${warn?'#e3b341':'#35c46f'}"/>`;
-      s+=`</g>`;
-    });
-    s+=`</svg>`;
-    $('#topo').innerHTML=s;
-    $$('.cnode').forEach(g=>g.onclick=()=>{
-      const area=g.getAttribute('data-area');
-      $('#q').value=area; filter(); $('#tbl').scrollIntoView({behavior:'smooth',block:'center'});
-    });
-  })();
+        // 拓扑
+        (function () {
+          const T = DATA.topology,
+            W = 1140;
+          const core = T.core[0];
+          if (!core) return;
+          const conv = T.conv;
+          const accParent0 = T.accParent || {};
+          const clusterParent = {};
+          Object.entries(T.acc).forEach(([area, arr]) => {
+            const cnt = {};
+            arr.forEach((a) => {
+              const p = accParent0[a.name];
+              if (p) cnt[p] = (cnt[p] || 0) + 1;
+            });
+            const best = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0];
+            clusterParent[area] = best ? best[0] : null;
+          });
+          const convIdx = {};
+          conv.forEach((c, i) => (convIdx[c.name] = i));
+          const clusters = Object.entries(T.acc).sort((a, b) => {
+            const pa =
+              clusterParent[a[0]] != null ? convIdx[clusterParent[a[0]]] : 99;
+            const pb =
+              clusterParent[b[0]] != null ? convIdx[clusterParent[b[0]]] : 99;
+            if (pa !== pb) return pa - pb;
+            const na = parseInt(a[0]),
+              nb = parseInt(b[0]);
+            if (!isNaN(na) && !isNaN(nb)) return na - nb;
+            if (!isNaN(na)) return -1;
+            if (!isNaN(nb)) return 1;
+            return a[0].localeCompare(b[0]);
+          });
+          const perRow = 6,
+            rows = Math.ceil(clusters.length / perRow);
+          const cw = 172,
+            ch = 58,
+            gap = 16;
+          const startX = (W - perRow * cw - (perRow - 1) * gap) / 2;
+          const y0 = 48,
+            y1 = 172,
+            y2 = 330;
+          const H = y2 + rows * (ch + gap) + 10;
+          const node = (x, y, w, h, fill, stroke, r = 7) =>
+            `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${fill}" stroke="${stroke}" stroke-width="1"/>`;
+          let s = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" style="width:100%;height:auto;display:block;min-width:900px">`;
+          // 图例
+          s += `<g font-size="11" fill="#5f6d7e"><circle cx="${W - 250}" cy="16" r="4" fill="#35c46f"/><text x="${W - 240}" y="20">正常</text>
+        <circle cx="${W - 185}" cy="16" r="4" fill="#e3b341"/><text x="${W - 175}" y="20">注意</text>
+        <text x="${W - 120}" y="20">● 双链路</text></g>`;
+          // 核心
+          const cx = W / 2 - 95;
+          s += node(cx, y0, 190, 52, "#132132", "#3d6ea8");
+          s += `<text x="${W / 2}" y="${y0 + 22}" text-anchor="middle" font-size="13.5" fill="#e6edf3" font-weight="600">${esc(core.name)} · 核心</text>
+        <text x="${W / 2}" y="${y0 + 40}" text-anchor="middle" font-size="11" fill="#8b98a8">${esc(core.model || "型号未知")} · ${esc(core.ip)}</text>`;
+          // 无线控制器
+          const wl = T.wlc;
+          wl.forEach((w, i) => {
+            const x = W - 210,
+              y = y0 + i * 62;
+            s += node(x, y, 190, 50, "#1a1724", "#5b4a86");
+            s += `<text x="${x + 95}" y="${y + 21}" text-anchor="middle" font-size="12" fill="#e6edf3">${esc(w.name)}</text>
+          <text x="${x + 95}" y="${y + 38}" text-anchor="middle" font-size="10.5" fill="#8b98a8">${esc(w.model)} · ${esc(w.ip)}</text>`;
+            s += `<path d="M ${x} ${y + 25} C ${x - 60} ${y + 25}, ${cx + 190} ${y0 + 26}, ${cx + 190} ${y0 + 26}" stroke="#3a3350" stroke-width="1.4" fill="none" stroke-dasharray="4 3"/>`;
+          });
+          // 汇聚
+          const cname = T.convLabels || {};
+          const step = W / (conv.length + 1);
+          conv.forEach((c, i) => {
+            const x = step * (i + 1) - 82,
+              y = y1;
+            c._x = x;
+            const pal = [
+              "#4c9aff",
+              "#6fd3c7",
+              "#8b7bec",
+              "#c88be0",
+              "#e3b341",
+              "#9dbde3",
+            ];
+            c._col = pal[i % pal.length];
+            c._i = i;
+            s += node(x, y, 164, 50, "#131c19", c._col);
+            s += `<text x="${x + 82}" y="${y + 21}" text-anchor="middle" font-size="11.5" fill="#e6edf3">${esc(cname[c.name] || c.name)}</text>
+          <text x="${x + 82}" y="${y + 38}" text-anchor="middle" font-size="10.5" fill="#8b98a8">${esc(c.model.split("-")[0])} · ${esc(c.ip)}</text>`;
+            s += `<path d="M ${W / 2} ${y0 + 52} C ${W / 2} ${y0 + 110}, ${x + 82} ${y1 - 58}, ${x + 82} ${y1}" stroke="#2b4a63" stroke-width="1.6" fill="none"/>`;
+          });
+          // 接入集群
+          const parentOf = {};
+          clusters.forEach(([area, arr]) => {
+            const cnt = {};
+            arr.forEach((a) => {});
+          });
+          clusters.forEach(([area, arr], i) => {
+            const col = i % perRow,
+              row = Math.floor(i / perRow);
+            const x = startX + col * (cw + gap),
+              y = y2 + row * (ch + gap);
+            const warn = arr.filter((a) => a.status !== "正常").length;
+            const apSet = new Set();
+            arr.forEach((a) => (a.aps || []).forEach((n) => apSet.add(n)));
+            const ap = apSet.size;
+            const p = clusterParent[area];
+            const pc = conv.find((c) => c.name === p);
+            const pcCol = pc ? pc._col : "#2c3846";
+            if (pc && pc._x != null) {
+              const busY = y1 + 62 + pc._i * 9,
+                clx = x + cw / 2;
+              s += `<path d="M ${pc._x + 82} ${y1 + 50} V ${busY} H ${clx} V ${y}" stroke="${pcCol}" stroke-width="1.1" fill="none" opacity=".33"/>`;
+            }
+            s += `<g class="cnode" data-area="${esc(area)}" style="cursor:pointer">`;
+            s += node(x, y, cw, ch, "#111820", warn ? "#7a6220" : pcCol + "99");
+            s += `<text x="${x + 12}" y="${y + 22}" font-size="12" fill="#e6edf3" font-weight="500">${esc(area)}</text>`;
+            s += `<text x="${x + 12}" y="${y + 40}" font-size="10.5" fill="#8b98a8">${arr.length} 台 · AP ${ap}</text>`;
+            s += `<circle cx="${x + cw - 14}" cy="${y + 16}" r="4" fill="${warn ? "#e3b341" : "#35c46f"}"/>`;
+            s += `</g>`;
+          });
+          s += `</svg>`;
+          $("#topo").innerHTML = s;
+          $$(".cnode").forEach(
+            (g) =>
+              (g.onclick = () => {
+                const area = g.getAttribute("data-area");
+                $("#q").value = area;
+                filter();
+                $("#tbl").scrollIntoView({
+                  behavior: "smooth",
+                  block: "center",
+                });
+              }),
+          );
+        })();
 
-  // 过滤选项
-  const roles=[...new Set(DATA.devices.map(d=>d.role))];
-  const vends=[...new Set(DATA.devices.map(d=>d.vendor))];
-  roles.forEach(r=>$('#fRole').insertAdjacentHTML('beforeend',`<option value="${esc(r)}">${esc(r)}</option>`));
-  vends.forEach(v=>$('#fVendor').insertAdjacentHTML('beforeend',`<option value="${esc(v)}">${esc(v)}</option>`));
-  ['正常','注意','需处理'].forEach(v=>$('#fStatus').insertAdjacentHTML('beforeend',`<option value="${v}">${v}</option>`));
+        // 过滤选项
+        const roles = [...new Set(DATA.devices.map((d) => d.role))];
+        const vends = [...new Set(DATA.devices.map((d) => d.vendor))];
+        roles.forEach((r) =>
+          $("#fRole").insertAdjacentHTML(
+            "beforeend",
+            `<option value="${esc(r)}">${esc(r)}</option>`,
+          ),
+        );
+        vends.forEach((v) =>
+          $("#fVendor").insertAdjacentHTML(
+            "beforeend",
+            `<option value="${esc(v)}">${esc(v)}</option>`,
+          ),
+        );
+        ["正常", "注意", "需处理"].forEach((v) =>
+          $("#fStatus").insertAdjacentHTML(
+            "beforeend",
+            `<option value="${v}">${v}</option>`,
+          ),
+        );
 
-  let onlyWarn=false;
-  $('#onlyWarn').onclick=e=>{onlyWarn=!onlyWarn;e.target.classList.toggle('on',onlyWarn);filter()};
+        let onlyWarn = false;
+        $("#onlyWarn").onclick = (e) => {
+          onlyWarn = !onlyWarn;
+          e.target.classList.toggle("on", onlyWarn);
+          filter();
+        };
 
-  function filter(){
-    const q=$('#q').value.trim().toLowerCase(), fr=$('#fRole').value, fv=$('#fVendor').value, fst=$('#fStatus').value;
-    let arr=DATA.devices.filter(d=>{
-      if(onlyWarn&&d.status==='正常')return false;
-      if(fr&&d.role!==fr)return false;
-      if(fv&&d.vendor!==fv)return false;
-      if(fst&&d.status!==fst)return false;
-      if(q){
-        const hay=(d.name+' '+d.ip+' '+d.model+' '+d.area+' '+d.role+' '+d.ips.join(' ')).toLowerCase();
-        if(!hay.includes(q))return false;
-      }
-      return true;
-    });
-    const s=$('#fSort').value;
-    arr.sort((a,b)=>{
-      if(s==='uptime')return a.uptime-b.uptime;
-      if(s==='err')return b.errTotal-a.errTotal;
-      if(s==='ports')return b.st.total-a.st.total;
-      if(s==='score')return a.score-b.score;
-      return a.name.localeCompare(b.name,'zh');
-    });
-    $('#cnt').textContent=`显示 ${arr.length} / ${DATA.devices.length} 台`;
-    $('#tbl tbody').innerHTML=arr.map(d=>{
-      const pct=d.st.total?d.st.up/d.st.total*100:0;
-      return `<tr data-name="${esc(d.name)}">
+        function filter() {
+          const q = $("#q").value.trim().toLowerCase(),
+            fr = $("#fRole").value,
+            fv = $("#fVendor").value,
+            fst = $("#fStatus").value;
+          let arr = DATA.devices.filter((d) => {
+            if (onlyWarn && d.status === "正常") return false;
+            if (fr && d.role !== fr) return false;
+            if (fv && d.vendor !== fv) return false;
+            if (fst && d.status !== fst) return false;
+            if (q) {
+              const hay = (
+                d.name +
+                " " +
+                d.ip +
+                " " +
+                d.model +
+                " " +
+                d.area +
+                " " +
+                d.role +
+                " " +
+                d.ips.join(" ")
+              ).toLowerCase();
+              if (!hay.includes(q)) return false;
+            }
+            return true;
+          });
+          const s = $("#fSort").value;
+          arr.sort((a, b) => {
+            if (s === "uptime") return a.uptime - b.uptime;
+            if (s === "err") return b.errTotal - a.errTotal;
+            if (s === "ports") return b.st.total - a.st.total;
+            if (s === "score") return a.score - b.score;
+            return a.name.localeCompare(b.name, "zh");
+          });
+          $("#cnt").textContent =
+            `显示 ${arr.length} / ${DATA.devices.length} 台`;
+          $("#tbl tbody").innerHTML = arr
+            .map((d) => {
+              const pct = d.st.total ? (d.st.up / d.st.total) * 100 : 0;
+              return `<tr data-name="${esc(d.name)}">
         <td class="nmcell">${esc(d.name)}</td>
         <td class="mono">${esc(d.ip)}</td>
-        <td><span class="tag">${esc(d.role.replace('交换机',''))}</span></td>
-        <td title="${esc(d.model)}">${esc(d.model.replace(/-4SFP$/,''))}</td>
+        <td><span class="tag">${esc(d.role.replace("交换机", ""))}</span></td>
+        <td title="${esc(d.model)}">${esc(d.model.replace(/-4SFP$/, ""))}</td>
         <td class="mono" style="font-size:11.5px">${esc(d.version)}</td>
         <td>${esc(d.area)}</td>
         <td>${days(d.uptimeDays)}</td>
         <td><span class="pbar"><i style="width:${pct}%"></i></span> <span style="color:var(--muted)">${d.st.up}/${d.st.total}</span></td>
-        <td title="${(d.vendor==='Aruba'&&d.errTotal>100000)?'该平台计数为全口汇总口径，需 CLI 复核':''}" style="color:${d.errTotal>10000?'var(--warn)':d.errTotal>0?'#c8d2de':'var(--dim)'}">${d.errTotal?nf(d.errTotal):'—'}${(d.vendor==='Aruba'&&d.errTotal>100000)?'<span style="color:var(--dim);font-size:10px"> 待复核</span>':''}</td>
+        <td title="${d.vendor === "Aruba" && d.errTotal > 100000 ? "该平台计数为全口汇总口径，需 CLI 复核" : ""}" style="color:${d.errTotal > 10000 ? "var(--warn)" : d.errTotal > 0 ? "#c8d2de" : "var(--dim)"}">${d.errTotal ? nf(d.errTotal) : "—"}${d.vendor === "Aruba" && d.errTotal > 100000 ? '<span style="color:var(--dim);font-size:10px"> 待复核</span>' : ""}</td>
         <td><span class="st"><i class="dot ${stCls(d.status)}"></i>${d.status}</span></td>
-      </tr>`}).join('');
-    $$('#tbl tbody tr').forEach(tr=>tr.onclick=()=>openDrawer(tr.dataset.name));
-  }
-  ['#q','#fRole','#fVendor','#fStatus','#fSort'].forEach(s=>$(s).addEventListener('input',filter));
-  $('#fSort').addEventListener('change',filter);
+      </tr>`;
+            })
+            .join("");
+          $$("#tbl tbody tr").forEach(
+            (tr) => (tr.onclick = () => openDrawer(tr.dataset.name)),
+          );
+        }
+        ["#q", "#fRole", "#fVendor", "#fStatus", "#fSort"].forEach((s) =>
+          $(s).addEventListener("input", filter),
+        );
+        $("#fSort").addEventListener("change", filter);
 
-  // 明细
-  const NONPHYS=/^(Vlan|Bridge-Aggregation|Route-Aggregation|LoopBack|InLoopBack|NULL|Switch loopback)/i;
-  let curDev=null, showBad=false;
-  function openDrawer(name){
-    const d=DATA.devices.find(x=>x.name===name); if(!d)return;
-    curDev=d; showBad=false;
-    $('#dName').textContent=d.name;
-    $('#dSub').textContent=`${d.ip} · ${d.model} · ${d.role} · ${d.area}`;
-    renderDrawer(); $('#mask').classList.add('on'); $('#drawer').classList.add('on');
-  }
-  function renderDrawer(){
-    const d=curDev;
-    const ph=d.interfaces.filter(i=>!NONPHYS.test(i.descr||''));
-    const bad=ph.filter(i=>i.oper!==1&&i.admin===1);
-    const rows=(showBad?bad:ph).map(i=>{
-      const op=i.oper===1, adm=i.admin===1;
-      const e=(i.errIn||0)+(i.errOut||0);
-      return `<tr>
+        // 明细
+        const NONPHYS =
+          /^(Vlan|Bridge-Aggregation|Route-Aggregation|LoopBack|InLoopBack|NULL|Switch loopback)/i;
+        let curDev = null,
+          showBad = false;
+        function openDrawer(name) {
+          const d = DATA.devices.find((x) => x.name === name);
+          if (!d) return;
+          curDev = d;
+          showBad = false;
+          $("#dName").textContent = d.name;
+          $("#dSub").textContent =
+            `${d.ip} · ${d.model} · ${d.role} · ${d.area}`;
+          renderDrawer();
+          $("#mask").classList.add("on");
+          $("#drawer").classList.add("on");
+        }
+        function renderDrawer() {
+          const d = curDev;
+          const ph = d.interfaces.filter((i) => !NONPHYS.test(i.descr || ""));
+          const bad = ph.filter((i) => i.oper !== 1 && i.admin === 1);
+          const rows = (showBad ? bad : ph)
+            .map((i) => {
+              const op = i.oper === 1,
+                adm = i.admin === 1;
+              const e = (i.errIn || 0) + (i.errOut || 0);
+              return `<tr>
         <td class="mono">${esc(i.descr)}</td>
-        <td style="color:${!adm?'var(--dim)':op?'var(--ok)':'var(--bad)'}">${!adm?'管理关闭':op?'up':'down'}</td>
-        <td style="color:var(--muted)">${i.speed?(i.speed>=1000?i.speed/1000+'G':i.speed+'M'):'—'}</td>
-        <td style="color:${e?'var(--warn)':'var(--dim)'}">${e?nf(e):'—'}</td>
-      </tr>`}).join('');
-    const grp={'PSU':'电源','FAN':'风扇','SENSOR':'温度传感器'};
-    const agg={};
-    (d.entities||[]).forEach(e=>{
-      const k=Object.keys(grp).find(t=>new RegExp(t,'i').test(e.name||''))||'其他';
-      agg[k]=agg[k]||{n:0,bad:[]}; agg[k].n++; if(e.state!==1)agg[k].bad.push(e.name);
-    });
-    const ents=Object.entries(agg).filter(([k])=>k!=='其他').map(([k,v])=>
-      `<span style="color:${v.bad.length?'var(--warn)':'var(--ok)'}">${grp[k]} ${v.n-v.bad.length}/${v.n}</span>`).join(' · ');
-    $('#dBody').innerHTML=`
+        <td style="color:${!adm ? "var(--dim)" : op ? "var(--ok)" : "var(--bad)"}">${!adm ? "管理关闭" : op ? "up" : "down"}</td>
+        <td style="color:var(--muted)">${i.speed ? (i.speed >= 1000 ? i.speed / 1000 + "G" : i.speed + "M") : "—"}</td>
+        <td style="color:${e ? "var(--warn)" : "var(--dim)"}">${e ? nf(e) : "—"}</td>
+      </tr>`;
+            })
+            .join("");
+          const grp = { PSU: "电源", FAN: "风扇", SENSOR: "温度传感器" };
+          const agg = {};
+          (d.entities || []).forEach((e) => {
+            const k =
+              Object.keys(grp).find((t) =>
+                new RegExp(t, "i").test(e.name || ""),
+              ) || "其他";
+            agg[k] = agg[k] || { n: 0, bad: [] };
+            agg[k].n++;
+            if (e.state !== 1) agg[k].bad.push(e.name);
+          });
+          const ents = Object.entries(agg)
+            .filter(([k]) => k !== "其他")
+            .map(
+              ([k, v]) =>
+                `<span style="color:${v.bad.length ? "var(--warn)" : "var(--ok)"}">${grp[k]} ${v.n - v.bad.length}/${v.n}</span>`,
+            )
+            .join(" · ");
+          $("#dBody").innerHTML = `
       <div class="dg">
-        <div><div class="k">管理地址</div><div class="v mono">${esc(d.ip)}${d.ips.length>1?`<span style="color:var(--dim);font-family:inherit"> +${d.ips.length-1} 个别名地址</span>`:''}</div></div>
+        <div><div class="k">管理地址</div><div class="v mono">${esc(d.ip)}${d.ips.length > 1 ? `<span style="color:var(--dim);font-family:inherit"> +${d.ips.length - 1} 个别名地址</span>` : ""}</div></div>
         <div><div class="k">系统 / 版本</div><div class="v mono">${esc(d.os)} · ${esc(d.version)}</div></div>
         <div><div class="k">运行时长</div><div class="v">${days(d.uptimeDays)}</div></div>
         <div><div class="k">健康评分</div><div class="v">${d.score} / 100 · ${d.status}</div></div>
         <div><div class="k">端口</div><div class="v">${d.st.up} up / ${d.st.total} 总 · 管理关闭 ${d.st.admindown}</div></div>
-        <div><div class="k">错误 / 丢弃</div><div class="v">入 ${nf(d.st.errIn)} · 出 ${nf(d.st.errOut)} · 丢弃 ${nf(d.st.discIn)}${(d.portStats&&d.portStats.med>10000&&d.portStats.nonzero>=0.6*d.portStats.total)?'<span style="color:var(--warn);font-size:11px"> · 全口同量级，口径待复核</span>':''}</div></div>
-        <div><div class="k">邻接设备</div><div class="v">${d.peerCount} 台${d.apCount?`（其中 AP ${d.apCount}）`:''}</div></div>
-        <div><div class="k">硬件状态</div><div class="v" style="font-size:11.5px">${ents||'未采集（该平台无对应 MIB）'}</div></div>
+        <div><div class="k">错误 / 丢弃</div><div class="v">入 ${nf(d.st.errIn)} · 出 ${nf(d.st.errOut)} · 丢弃 ${nf(d.st.discIn)}${d.portStats && d.portStats.med > 10000 && d.portStats.nonzero >= 0.6 * d.portStats.total ? '<span style="color:var(--warn);font-size:11px"> · 全口同量级，口径待复核</span>' : ""}</div></div>
+        <div><div class="k">邻接设备</div><div class="v">${d.peerCount} 台${d.apCount ? `（其中 AP ${d.apCount}）` : ""}</div></div>
+        <div><div class="k">硬件状态</div><div class="v" style="font-size:11.5px">${ents || "未采集（该平台无对应 MIB）"}</div></div>
       </div>
       <div class="sw">
         <span style="font-size:12.5px;color:var(--muted)">端口明细（${ph.length}）</span>
-        <button class="btn ${showBad?'on':''}" id="badOnly" style="margin-left:auto">只看 down（管理开启 ${bad.length}）</button>
+        <button class="btn ${showBad ? "on" : ""}" id="badOnly" style="margin-left:auto">只看 down（管理开启 ${bad.length}）</button>
       </div>
       <table class="pt"><thead><tr><th>接口</th><th>状态</th><th>速率</th><th>错误</th></tr></thead>
-      <tbody>${rows||'<tr><td colspan="4" style="color:var(--dim);padding:14px">无符合条件的端口</td></tr>'}</tbody></table>
-      ${d.pen&&d.pen.length?`<p class="note" style="margin-top:14px">评分扣减项：${esc(d.pen.join('、'))}</p>`:''}
+      <tbody>${rows || '<tr><td colspan="4" style="color:var(--dim);padding:14px">无符合条件的端口</td></tr>'}</tbody></table>
+      ${d.pen && d.pen.length ? `<p class="note" style="margin-top:14px">评分扣减项：${esc(d.pen.join("、"))}</p>` : ""}
       <p class="note" style="margin-top:14px">采样时间 ${esc(M.scannedAt)}；端口状态为采样瞬间值，down 不区分“未接终端”与“链路故障”，错误计数为累计值，需两次采样比对增量。</p>`;
-    const b=$('#badOnly'); if(b) b.onclick=()=>{showBad=!showBad;renderDrawer()};
-  }
-  $('#dClose').onclick=closeD; $('#mask').onclick=closeD;
-  function closeD(){$('#mask').classList.remove('on');$('#drawer').classList.remove('on')}
-  document.addEventListener('keydown',e=>{if(e.key==='Escape')closeD()});
+          const b = $("#badOnly");
+          if (b)
+            b.onclick = () => {
+              showBad = !showBad;
+              renderDrawer();
+            };
+        }
+        $("#dClose").onclick = closeD;
+        $("#mask").onclick = closeD;
+        function closeD() {
+          $("#mask").classList.remove("on");
+          $("#drawer").classList.remove("on");
+        }
+        document.addEventListener("keydown", (e) => {
+          if (e.key === "Escape") closeD();
+        });
 
-  // 口径
-  $('#method').innerHTML=`
+        // 口径
+        $("#method").innerHTML = `
     <b>发现</b>：ICMP 存活探测 6 个 /24 网段，配合 SNMP 应答确认管理地址；再以核心交换机 LLDP 邻居表逐跳扩展。<br>
     <b>识别</b>：sysDescr 取型号与软件版本，sysName 取设备名，sysLocation / sysContact 取登记信息。<br>
     <b>状态</b>：sysUpTime 判断是否近期重启；ifTable 取每个端口的 ifAdminStatus / ifOperStatus / ifHCInOctets 速率 / 错误计数；实体表取电源与风扇状态。<br>
     <b>拓扑</b>：LLDP 远端系统名 + 远端端口，双向去重后成边。<br>
     <b>边界</b>：全部为只读 GET / WALK，未下发任何配置，未做写端口、保存或重启操作。团体名不写入报告。<br>
     <b>未计入</b>：另扫描到 ${DATA.others.length} 个登记外设。可在<a href="other-devices.html">其他设备与连接关系</a>查看独立扩展任务的回执。`;
-  $('#gaps').innerHTML=[
-    '无线 AP 的在线状态、关联终端数、射频负载：需在 AC（WX3520X）与 7210 上取 AP 表。',
-    'CPU / 内存 / 温度：本批平台的实体扩展 MIB 未提供可用利用率列，仅取到电源风扇状态。',
-    '端口流量与带宽利用率：仅取到链路速率，未做两次采样的增量计算。',
-    'VLAN、STP 拓扑与环路状态：需额外读取 dot1dStp 与 VLAN 表。',
-    '核心与汇聚的 IRF / 堆叠成员清单：本次未读，判断保存条件前必须先取。'
-  ].map(x=>`<li>${x}</li>`).join('');
+        $("#gaps").innerHTML = [
+          "无线 AP 的在线状态、关联终端数、射频负载：需在 AC（WX3520X）与 7210 上取 AP 表。",
+          "CPU / 内存 / 温度：本批平台的实体扩展 MIB 未提供可用利用率列，仅取到电源风扇状态。",
+          "端口流量与带宽利用率：仅取到链路速率，未做两次采样的增量计算。",
+          "VLAN、STP 拓扑与环路状态：需额外读取 dot1dStp 与 VLAN 表。",
+          "核心与汇聚的 IRF / 堆叠成员清单：本次未读，判断保存条件前必须先取。",
+        ]
+          .map((x) => `<li>${x}</li>`)
+          .join("");
 
-  const _qp = new URLSearchParams(location.search).get('q');
-  if(_qp){ $('#q').value = _qp; }
-  filter();
-})();
-</script>
-</body>
+        const _qp = new URLSearchParams(location.search).get("q");
+        if (_qp) {
+          $("#q").value = _qp;
+        }
+        filter();
+      })();
+    </script>
+  </body>
 </html>

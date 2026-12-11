@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""Loopback-only API for an explicitly maintained topology. Never changes network devices."""
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+import hashlib
+import hmac
+import json
+import math
+import os
+import tempfile
+import threading
+import sqlite3
+import time
+from urllib.parse import urlparse, parse_qs
+
+LOCK = threading.Lock()
+ROOT = Path(os.environ.get('OPS_TOPOLOGY_DIR', '/srv/ops-dashboard/topology'))
+KEY_FILE = Path(os.environ.get('OPS_TOPOLOGY_KEY', '/srv/ops-dashboard/relations/site/topology-edit.key'))
+METRICS_DB = Path(os.environ.get('OPS_METRICS_DB', '/srv/ops-dashboard/relations/metrics-state/metrics.sqlite3'))
+
+
+def validate(value):
+    if not isinstance(value, dict) or not isinstance(value.get('nodes'), list) or not isinstance(value.get('edges'), list):
+        raise ValueError('需要节点与连线数组')
+    if len(value['nodes']) > 5000 or len(value['edges']) > 15000:
+        raise ValueError('拓扑超出本次保存上限')
+    ids = set()
+    for node in value['nodes']:
+        ident = node.get('id')
+        if not isinstance(ident, str) or not 1 <= len(ident) <= 100 or ident in ids:
+            raise ValueError('节点标识无效或重复')
+        ids.add(ident)
+        if 'tier' in node and node['tier'] is not None and (type(node['tier']) is not int or not 0 <= node['tier'] <= 9):
+            raise ValueError('节点层级无效')
+        for field in ['name', 'sourceName', 'area', 'role', 'address', 'model', 'note']:
+            if field in node and (not isinstance(node[field], str) or len(node[field]) > 500):
+                raise ValueError('节点文字无效')
+        for field in ['x', 'y']:
+            if field in node and (not isinstance(node[field], (int, float)) or not math.isfinite(node[field]) or abs(node[field]) > 100000):
+                raise ValueError('节点位置无效')
+    edge_ids = set()
+    for edge in value['edges']:
+        if edge.get('a') not in ids or edge.get('b') not in ids or edge['a'] == edge['b']:
+            raise ValueError('连线端点无效')
+        ident = edge.get('id')
+        if not isinstance(ident, str) or not ident or ident in edge_ids or len(ident) > 180:
+            raise ValueError('连线标识无效或重复')
+        edge_ids.add(ident)
+        for field in ['aPort', 'bPort', 'note', 'confidence']:
+            if field in edge and (not isinstance(edge[field], str) or len(edge[field]) > 500):
+                raise ValueError('连线字段无效')
+    if not isinstance(value.get('confirmed', False), bool):
+        raise ValueError('现场确认标记无效')
+    # Explicit projection: browser input cannot introduce file paths or executable options.
+    return {
+        'schema': 1, 'confirmed': value.get('confirmed', False),
+        'nodes': [{k: n[k] for k in ['id', 'name', 'sourceName', 'area', 'role', 'address', 'model', 'note', 'tier', 'x', 'y'] if k in n} for n in value['nodes']],
+        'edges': [{k: e[k] for k in ['id', 'a', 'b', 'aPort', 'bPort', 'note', 'confidence'] if k in e} for e in value['edges']],
+    }
+
+
+def read_current():
+    path = ROOT / 'current.json'
+    return json.loads(path.read_text()) if path.exists() else {'schema': 1, 'version': 0, 'confirmed': False, 'nodes': [], 'edges': []}
+
+
+def save(value, expected):
+    clean = validate(value)
+    with LOCK:
+        current = read_current()
+        if current['version'] != expected:
+            raise FileExistsError('已有其他人更新拓扑，请先重新读取')
+        ROOT.mkdir(parents=True, exist_ok=True)
+        history = ROOT / 'history'
+        history.mkdir(exist_ok=True)
+        if current['version']:
+            backup = history / ('version-%06d.json' % current['version'])
+            if not backup.exists():
+                backup.write_text(json.dumps(current, ensure_ascii=False), encoding='utf-8')
+        clean.update(version=current['version'] + 1, updatedAt=datetime.now(timezone.utc).isoformat(timespec='seconds'))
+        with tempfile.NamedTemporaryFile('w', dir=ROOT, delete=False, encoding='utf-8') as f:
+            json.dump(clean, f, ensure_ascii=False, separators=(',', ':'))
+            f.flush()
+            os.fsync(f.fileno())
+            temp = Path(f.name)
+        try:
+            os.replace(temp, ROOT / 'current.json')
+        finally:
+            temp.unlink(missing_ok=True)
+        return clean
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        # Do not log credentials, query strings or request bodies.
+        pass
+
+    def reply(self, code, value):
+        data = json.dumps(value, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Content-Length', str(len(data)))
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        if self.path.startswith('/api/series?'):
+            params = parse_qs(urlparse(self.path).query)
+            device, port = params.get('device', [''])[0], params.get('port', [''])[0]
+            kind = params.get('kind', ['port'])[0]
+            try:
+                hours = min(720, max(1, int(params.get('hours', ['24'])[0])))
+            except ValueError:
+                return self.reply(400, {'error': '时间范围无效'})
+            if len(device) > 180 or len(port) > 180 or kind not in ('port', 'ap'):
+                return self.reply(400, {'error': '查询无效'})
+            if not METRICS_DB.is_file():
+                return self.reply(200, {'points': [], 'hours': hours})
+            try:
+                con = sqlite3.connect('file:' + str(METRICS_DB) + '?mode=ro', uri=True, timeout=3)
+                con.row_factory = sqlite3.Row
+                cutoff = int(time.time()) - hours * 3600
+                if kind == 'port':
+                    cursor = con.execute('SELECT at,rx,tx,errors_in,errors_out,discards_in,discards_out FROM ports WHERE device=? AND port=? AND at>=? ORDER BY at DESC LIMIT 1000', (device, port, cutoff))
+                else:
+                    cursor = con.execute('SELECT at,online,clients,rx,tx FROM aps WHERE controller=? AND ap=? AND at>=? ORDER BY at DESC LIMIT 1000', (device, port, cutoff))
+                points = [dict(r) for r in cursor][::-1]
+                con.close()
+                return self.reply(200, {'points': points, 'hours': hours, 'limit': 1000})
+            except sqlite3.Error:
+                return self.reply(503, {'error': '历史数据库暂不可读'})
+        if self.path != '/api/topology':
+            return self.reply(404, {'error': 'not found'})
+        self.reply(200, read_current())
+
+    def do_PUT(self):
+        if self.path != '/api/topology':
+            return self.reply(404, {'error': 'not found'})
+        try:
+            key = KEY_FILE.read_text().strip()
+        except OSError:
+            return self.reply(503, {'error': '拓扑维护尚未启用'})
+        supplied = self.headers.get('X-Topology-Key', '')
+        if not key or not hmac.compare_digest(hashlib.sha256(supplied.encode()).digest(), hashlib.sha256(key.encode()).digest()):
+            return self.reply(403, {'error': '维护密钥无效；只读查看仍可使用'})
+        if self.headers.get('Content-Type', '').split(';')[0] != 'application/json':
+            return self.reply(415, {'error': '需要 JSON 请求'})
+        try:
+            size = int(self.headers.get('Content-Length', '0'))
+            if not 0 < size <= 2_000_000:
+                return self.reply(413, {'error': '请求大小无效'})
+            value = json.loads(self.rfile.read(size))
+            expected = value.get('version')
+            if type(expected) is not int:
+                raise ValueError('缺少版本号')
+            self.reply(200, save(value, expected))
+        except FileExistsError as e:
+            self.reply(409, {'error': str(e)})
+        except (ValueError, TypeError, KeyError) as e:
+            self.reply(400, {'error': str(e)})
+
+
+if __name__ == '__main__':
+    os.umask(0o077)
+    ThreadingHTTPServer(('127.0.0.1', int(os.environ.get('OPS_TOPOLOGY_PORT', '18763'))), Handler).serve_forever()

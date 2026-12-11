@@ -1,0 +1,65 @@
+# 运维工作台：结构、证据与实时状态
+
+页面围绕三个问题组织：现在需要关注什么，某个终端在哪里，这个判断依据哪个时间的什么证据。
+
+## 页面
+
+- `dashboard.html`：值班概览、设备状态、事件、固定拓扑、快照对比与历史。首页突出核心与楼宇链路、无线、设备健康；互联网出口保留“待接入”。
+- `other-devices.html`：统一终端定位。支持名称、IP、不同分隔符的 MAC、已有位置、AP、SSID、VLAN 和端口线索。并列呈现登记设备、交换机地址记录、无线 AP 和终端关联。
+- `wireless.html`：控制器 → AP → 射频 → 终端。保留 AP 离线/缺测记录，显示独立观测时间。AP 可下钻到射频、关联终端和已保存的负载历史。
+- `provider-evidence.html`：继续核对原有 Netdisco / LibreNMS 来源回执，不改变既有批量发现和轮转任务。
+- `inventory.html`：明确标为历史资产台账；其中状态、累计计数与拓扑示意不冒充当前状态。
+
+所有页面共用 `shell.css` / `shell.js`；无 CDN、字体或第三方分析请求。Cytoscape.js 与 Chart.js 按固定版本随站点发布，许可证位于 `web/vendor/`。
+
+## 现场固定拓扑
+
+`GET /api/topology` 返回独立保存的结构。初始版本是从实际 LLDP 关系生成的**发现草案**，不代表现场确认。节点由稳定标识关联到采集对象，显示名称可单独修改。
+
+管理员可以拖动节点、修改名称/区域/备注、修正端口并补充连线，然后保存草案或勾选现场确认。结构保存后，设备离线、采集失败或不再出现在发现结果中，均不会自动删除节点和连线；状态变为不可达/待更新，流量单独失效。新发现只提示待核对。
+
+保存使用 `PUT /api/topology`，必须带维护密钥和当前版本号。密钥仅存于服务器 `relations/site/topology-edit.key`，权限 0600，不写进页面、仓库或浏览器存储。版本冲突返回 409，错误密钥返回 403。每次保存前，将旧版本留在 `/srv/ops-dashboard/topology/history/`，可由管理员恢复。
+
+`ops-topology@.service` 只监听服务器回环端口 18763，由既有 nginx 入口转发。它只维护拓扑文件，历史查询使用 SQLite 只读连接并允许创建共享锁文件；不下发交换机或控制器配置。
+
+## 详细采集
+
+`relations/collect_metrics.py` 使用现有关系采集配置的已登记对象与本机只读凭据，不扩展扫描网段。只执行 SNMP GET / GETBULK / GETNEXT。
+
+- 每十分钟的第 1 分 30 秒错峰开始，四个并发读取器，全轮最多 400 秒，并受下一轮基础巡检前的让行窗口约束。
+- 单设备通常最多 30 秒，两台 AC 最多 85 秒。较旧/尚无详细数据的设备优先；部分表项保留质量标记，不能把缺测解释为零。
+- 既有基础采集器、crontab、发现调度及外部观察服务均保持各自职责。
+- 端口读取 IF-MIB / IF-X：名称、备注、启用/连接状态、带宽、64 位字节和报文计数、广播/组播、错误/丢弃、计数中断时间。
+- ENTITY-MIB 提供实体名称、型号、软硬件版本与序列号。厂商表补充 CPU、内存、温度、电源/风扇、PoE、光模块、聚合、堆叠与以太网细分错误；具体支持情况以每个表/字段回执为准。
+- Aruba 的 WLSX-WLAN / USER / SYSTEMEXT，以及 H3C 的 DOT11-APMT / STATION / ENTITY-EXT 提供无线关联和设备健康。原始指标名、枚举、单位保留在采集配置和明细中。
+
+OID 来自部署中现有 LibreNMS 厂商 MIB，由 Net-SNMP 解析为数字 OID，固定于 `metric-profiles.json`。参考 [H3C 实体扩展 MIB](https://www.h3c.com/en/d_202506/2543427_294551_0.htm)、[H3C AP 管理 MIB](https://www.h3c.com/en/Support/Resource_Center/EN/Home/Wireless/00-Public/Reference_Guides/MIB_Companion/H3C_Wireless_Products_MIB_Reference_E58xx_R56xx-22/12/202410/2282116_294551_0.htm) 和 [LibreNMS Aruba MIB 目录](https://mibs.librenms.org/vendors/aruba/)。
+
+## 数据与判读
+
+`data/telemetry.json`、`data/wireless.json` 原子发布。SQLite 历史位于 `relations/metrics-state/metrics.sqlite3`，保存活跃/有新增错误接口及 AP 的采样，保留 30 天。`GET /api/series` 按设备与接口/AP 参数查询，最多返回 1000 点，缺测区间不连线。现有基础巡检历史继续按原策略保留。
+
+流量 = 同一接口相邻有效 64 位字节计数之差 × 8 ÷ 实际采样秒数。首次读取、间隔超过 30 分钟、重启、计数回落、接口中断时间改变或差值超过接口带宽时，不生成速率。设备错误只看有效区间增量；2930F 平台计数不参与基础错误告警。实体 `entityAbsent` 表示未安装，不当作硬件故障。
+
+“持续变化”只在相邻有效区间内同类新增错误/活跃端口下降连续出现时成立。历史事件的“连续两轮”不表示当前故障仍在持续。设备不应答、来源失败、空表、不支持、过期和确认正常分别展示。
+
+无线定位依据控制器关联表。登记名称只有在已验证的硬件绑定、管理域和 VLAN 一致时才与无线终端关联，不能只按 IP 认领。Aruba 的 `wlanStaRSSI` 在所用 MIB 中定义为 SNR；界面按该含义显示。部分速率和功率字段保留厂商原值，不强行换成未经核实的单位。
+
+## 终端身份索引
+
+`ops-endpoint-index.timer` 是明确启用的内网检索功能。它每五分钟读取现有私有 `candidate-map.json`，只投影稳定代号、MAC、IP 线索和 VLAN 到 `data/relations/endpoint-search.json`。不读取 API 凭据、不增加网络探测、不修改原观察任务。该索引含内部设备地址，应沿用管理网访问限制，不发布到公网、源码仓库或公开报告。
+
+## 验证和回滚
+
+首次安装时，将 `ui_server/topology_api.py`、`providers/endpoint_search.py` 和 `providers/publish_endpoint_index.py` 放到服务器 `ui-server/`；将新增指标采集文件及 `metric-profiles.json` 放到既有 `relations/`。为运行账号建立 `topology/` 和 `relations/metrics-state/`，目录权限 0700；用安全随机数生成 `relations/site/topology-edit.key`，设为该账号所有、0600，不复用设备密码。安装对应 systemd 单元，更新 nginx 的精确允许路径并检查后再加载。启用拓扑服务、指标 timer 与身份索引 timer；原观察任务继续使用自己的程序和配置。
+
+`current/` 中的全部新增脚本、样式和 `vendor/` 必须一起发布。现场保存的 `overview.html` 以及私有 `data/inventory-source.js` 应保留。恢复维护拓扑时，连同 `topology/current.json` 与版本历史一并恢复；新历史数据库使用 SQLite 在线备份方式复制。
+
+```sh
+python3 -m unittest discover -s ops-server/tests -v
+node --test ops-server/tests/ops_model.test.cjs
+```
+
+验证包括计数重置/回绕、64 位计数精度、过期数据、连续区间、MAC 格式、AP 缺测留存、身份导出白名单、固定结构的版本冲突与备份。上线还需验证真实读数、搜索、深链、拓扑维护、历史图表与窄屏；替身测试不代表长期容量验收。
+
+部署前保存 `current/` 和 nginx 配置，并记录新增服务。回退时恢复该版本页面和 nginx 配置（先 `nginx -t`），停止 `ops-metrics@<账户>.timer` 与 `ops-endpoint-index.timer`，再按需停止拓扑 API。不要停止原基础采集或关系发现。维护拓扑和新历史可以继续保留以便恢复。

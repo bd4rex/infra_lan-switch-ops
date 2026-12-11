@@ -1,0 +1,19 @@
+[Unit]
+Description=Detailed read-only campus metrics (%i)
+After=network-online.target
+[Service]
+Type=oneshot
+User=%i
+WorkingDirectory=/srv/ops-dashboard/relations
+ExecStart=/usr/bin/python3 -B /srv/ops-dashboard/relations/collect_metrics.py
+Nice=15
+IOSchedulingClass=idle
+CPUWeight=20
+IOWeight=20
+TimeoutStartSec=440
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/srv/ops-dashboard/relations/metrics-state /srv/ops-dashboard/data
