@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>开源来源对照 · 内网运维平台</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="relations.css" />
+    <script src="provider-evidence.js" defer></script>
+    <style>
+      .intro > div {
+        min-width: 0;
+      }
+      .intro button {
+        flex: none;
+        white-space: nowrap;
+      }
+      #sourceRows tr td {
+        min-width: 110px;
+      }
+      #sourceRows tr td:nth-child(2) {
+        white-space: nowrap;
+      }
+      .sharedCell {
+        vertical-align: middle;
+      }
+      .section table {
+        min-width: 850px;
+      }
+      .section td {
+        font-variant-numeric: tabular-nums;
+      }
+      .scroller:focus-visible {
+        outline: 2px solid var(--blue);
+      }
+      .controls {
+        display: flex;
+        gap: 10px;
+        align-items: end;
+        flex-wrap: wrap;
+        margin: 12px 0;
+      }
+      .controls label {
+        flex: 1 1 145px;
+      }
+      .controls label:first-child {
+        flex: 2 1 240px;
+      }
+      .controls input,
+      .controls select {
+        display: block;
+        width: 100%;
+        margin-top: 4px;
+      }
+      .rowBtn {
+        background: transparent;
+        border: none;
+        color: var(--blue);
+        padding: 1px 0;
+        text-align: left;
+      }
+      .chosen {
+        background: #17342f;
+      }
+      .section {
+        margin-top: 16px;
+      }
+      .detail-box {
+        margin-top: 15px;
+        border-left: 3px solid var(--accent);
+        padding: 5px 13px;
+      }
+      @media (max-width: 850px) {
+        .section table {
+          min-width: 900px;
+        }
+        .intro {
+          gap: 9px;
+        }
+        .intro button {
+          padding: 5px 9px;
+        }
+        .controls label:first-child {
+          flex-basis: 100%;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="head"><a href="other-devices.html">← 其他设备与连接关系</a><span>内网运维平台</span></div>
+    </header>
+    <main>
+      <section class="intro">
+        <div>
+          <h1>设备发现<span>来源对照</span></h1>
+          <p>核对 Netdisco、LibreNMS 和本地巡检在同一设备上读到的 VLAN、地址与端口。</p>
+        </div>
+        <button id="refresh" type="button">刷新数据</button>
+      </section>
+      <p id="status" class="status" role="status">正在读取服务器结果…</p>
+      <section class="stats" id="metrics" aria-label="试点观测概况"></section>
+      <section class="panel section">
+        <h2>每台来源设备的实际回执</h2>
+        <div class="scroller">
+          <table>
+            <thead>
+              <tr>
+                <th>观察设备</th>
+                <th>平台</th>
+                <th>最近取数任务 / 观测时间</th>
+                <th>原始行 / 可比记录</th>
+                <th>两源同口 / 10 分钟内</th>
+                <th>匹配本地 / 可比样本</th>
+              </tr>
+            </thead>
+            <tbody id="sourceRows"></tbody>
+          </table>
+        </div>
+        <p id="sourceHint" class="small"></p>
+      </section>
+      <section class="panel section" id="directory">
+        <h2>地址记录与观察位置</h2>
+        <p id="directionHint" class="small"></p>
+        <div class="controls">
+          <label>搜索代号、厂商、VLAN 或端口<input id="query" type="search" autocomplete="off" /></label
+          ><label>观察设备<select id="seed"></select></label
+          ><label
+            >数据来源<select id="platform">
+              <option value="">全部来源</option>
+              <option value="netdisco">Netdisco</option>
+              <option value="librenms">LibreNMS</option>
+              <option value="near">10 分钟内同口</option>
+            </select></label
+          ><label
+            >观察方向<select id="direction">
+              <option value="">全部方向</option>
+              <option value="edge">接入层单地址且两源同口</option>
+              <option value="transit">互联、聚合或共享</option>
+            </select></label
+          >
+          <label
+            >登记匹配<select id="binding">
+              <option value="">全部</option>
+              <option value="unknown">未对齐登记</option>
+              <option value="known">已对齐登记标识</option>
+            </select></label
+          >
+        </div>
+        <div class="scroller">
+          <table>
+            <thead>
+              <tr>
+                <th>地址记录</th>
+                <th>VLAN</th>
+                <th>厂商前缀线索</th>
+                <th>登记情况</th>
+                <th>来源 / 观察位置数</th>
+                <th>最近见到</th>
+              </tr>
+            </thead>
+            <tbody id="records"></tbody>
+          </table>
+        </div>
+        <div class="pager">
+          <button id="prev">上一页</button><span id="pages"></span><button id="next">下一页</button>
+        </div>
+        <div class="detail-box" id="selected" aria-live="polite"></div>
+      </section>
+      <details class="panel section">
+        <summary>已对齐到受管设备目录的邻居记录</summary>
+        <div class="scroller">
+          <table>
+            <thead>
+              <tr>
+                <th>平台</th>
+                <th>观察设备 / 接口</th>
+                <th>另一端 / 接口</th>
+                <th>方法与时间</th>
+              </tr>
+            </thead>
+            <tbody id="neighbors"></tbody>
+          </table>
+        </div>
+      </details>
+      <details class="panel section">
+        <summary>如何判断这些数据</summary>
+        <dl>
+          <dt>同口与时间差</dt>
+          <dd>
+            同一管理域、观察设备、VLAN、MAC
+            与规范化端口均一致，计为同口记录。两个平台本轮读数有效，两个表项距汇总均在两小时以内且彼此相差不超过
+            10 分钟时计入“10
+            分钟内”。LibreNMS 的表项时间取最后更新时间，稳定条目可能早于本次采集。双方读取同一交换机可以交叉校验读表结果，物理直连仍需原页的双端邻居或现场线缆证据。
+          </dd>
+          <dt>平台口径</dt>
+          <dd>
+            Netdisco 提供自身筛选后的活动节点记录。LibreNMS 提供设备缓存的 FDB
+            记录。本地原巡检只定向检查登记外设；三种数量各按自己的分母阅读。
+          </dd>
+          <dt>地址与方向</dt>
+          <dd>
+            同域且有明确 VLAN 的 MAC 使用本机稳定代号，缺 VLAN 的记录按观察设备隔离。互联、聚合及同口多 MAC
+            的记录展示为方向。厂商前缀、地址线索和首次/最近见到时间均保留证据含义。
+          </dd>
+          <dt>缺测</dt>
+          <dd>
+            读取失败时保留来源上次有效快照及原时间。登记匹配仅依据同作用域的自身硬件证据并检查冲突。地址提示、旧数据和单方结果不会自动成为直连或当前在线结论。
+          </dd>
+        </dl>
+      </details>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,14 @@
+[Unit]
+Description=Read-only registered-device platform comparison
+Wants=ops-observer@netdisco.service ops-observer@librenms.service
+After=ops-observer@netdisco.service ops-observer@librenms.service
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -B /var/lib/ops-observers/bin/sample.py
+ExecStartPost=/usr/bin/python3 -B /var/lib/ops-observers/bin/export_evidence.py
+Nice=15
+IOSchedulingClass=idle
+CPUWeight=15
+IOWeight=15
+UMask=0077
+TimeoutStartSec=390

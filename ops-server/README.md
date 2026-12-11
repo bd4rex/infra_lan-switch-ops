@@ -2,14 +2,18 @@
 
 内网运维平台的服务器侧：只读 SNMP 巡检 → SQLite 持久化 → nginx 静态发布。
 
-## 两条独立任务
+## 基础巡检、关系发现与开源来源对照
 
 基础巡检沿用既有十分钟调度与每日备份。扩展发现使用自己的 systemd timer，每小时 04、34 分读取登记对象和被动邻居。两者分别加锁、记日志和发布结果。设备关系页面显示采集端、观察端、对端接口、取证方法、证据强度与采样时间。[关系判读、开源参考和部署说明](RELATIONSHIPS.md)
+
+试点采集在每小时第 12、22、42、52 分各处理一个已登记的观察设备。Netdisco 查询活动节点，LibreNMS 提供接口、转发表和链路；页面保留原时间与管理域，按 VLAN、MAC 和端口交叉核对。[开源来源取数与维护](PROVIDERS.md)
 
 ## 目录职责
 
 | 文件 | 职责 |
 |---|---|
+| `providers/` | 两套受限观察服务的容器编排、轮转与只读 API 汇总。 |
+| `web/provider-evidence.html` | 试点样本、匹配记录与可追溯观察位置。 |
 | `collector/inspect.py` | 巡检主程序：SNMP 采集 → 入库 → 导出 index/rollup/events/health/latest → 快照明细 JSON |
 | `collector/targets.example.json` | 基础目标清单格式。实际 `targets.json` 仅在服务器本机维护。 |
 | `collector/backup.py` | 每日 SQLite 在线备份，保留 14 份，另拷贝导出层关键文件 |
@@ -19,7 +23,7 @@
 | 部署侧 `current/overview.html` | 独立保存的现场夜间报告。 |
 | 部署侧 `data/topo.json` | 历史盘点派生的布局，由现场数据生成。 |
 | 部署侧私有报告目录 | 现场巡检、复核和交接报告。 |
-| `nginx/ops-dashboard.conf` | nginx 站点配置（8083，/data/ alias） |
+| `nginx/ops-dashboard.conf` | nginx 站点配置（8083，仅放行指定的静态导出） |
 
 ## 服务器上的布局
 

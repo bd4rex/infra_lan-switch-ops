@@ -1,0 +1,337 @@
+'use strict';
+const ui = (id) => document.getElementById(id);
+const state = { summary: null, rows: [], detailFile: null, selected: null, page: 0, perPage: 20, busy: false };
+const names = { netdisco: 'Netdisco', librenms: 'LibreNMS' };
+const statuses = {
+  ok: '完成',
+  running: '执行中',
+  deferred: '为既有任务让行',
+  failed: '取数失败',
+  timeout: '超时',
+  unverified: '暂无作业回执',
+};
+const text = (tag, value, cls) => {
+  const n = document.createElement(tag);
+  if (value !== undefined) n.textContent = String(value);
+  if (cls) n.className = cls;
+  return n;
+};
+const num = (v) => (v == null ? '待取' : Number(v).toLocaleString('zh-CN'));
+const date = (v) => (v ? String(v).replace('T', ' ').slice(0, 19) : '未取得');
+const small = (parent, v) => parent.append(text('small', v));
+function option(parent, value, label) {
+  const o = text('option', label);
+  o.value = value;
+  parent.append(o);
+}
+function anchor(id, title) {
+  const a = text('a', title);
+  a.href = 'other-devices.html?device=' + encodeURIComponent(id);
+  return a;
+}
+function platformLabel(v) {
+  return names[v] || v;
+}
+function seedMap() {
+  return new Map((state.summary?.devices || []).map((s) => [s.key, s]));
+}
+function renderSources() {
+  const d = state.summary,
+    m = d.counts || {};
+  ui('metrics').replaceChildren();
+  for (const [field, name] of [
+    ['keys', '按管理域与 VLAN 去重的地址'],
+    ['unmatched', '待识别地址记录'],
+    ['nearBoth', '10 分钟内两源同口的地址'],
+    ['registeredIds', '匹配的登记外设'],
+  ]) {
+    const c = text('div', undefined, 'stat');
+    c.append(text('span', name), text('b', num(m[field])));
+    ui('metrics').append(c);
+  }
+  ui('directionHint').textContent =
+    '有 ' +
+    num(m.accessHints) +
+    ' 个地址在接入层同一端口被两源于 10 分钟内记录，且该端口只见一个地址。这里保留端口方向，直连仍待独立核验。';
+  const tb = ui('sourceRows');
+  tb.replaceChildren();
+  const nb = ui('neighbors');
+  nb.replaceChildren();
+  let bad = 0;
+  for (const seed of d.devices) {
+    let firstSource = true;
+    for (const [id, s] of Object.entries(seed.sources)) {
+      const row = text('tr'),
+        name = text('td');
+      name.append(anchor(seed.nativeId, seed.display));
+      const plat = text('td', platformLabel(id));
+      small(plat, d.versions?.[id] || '');
+      const quality = text('td', statuses[s.pollStatus] || '当前未知');
+      small(quality, '观测于 ' + date(s.observedAt));
+      if (s.apiIssue) {
+        small(quality, 'API ' + s.apiIssue + '，当前待复核');
+        bad++;
+      }
+      if (s.pollStatus !== 'ok') small(quality, '最近尝试 ' + date(s.pollAt));
+      const amount = text('td', num(s.raw) + ' / ' + num(s.aligned));
+      small(
+        amount,
+        '接口 ' +
+          num(s.ports) +
+          (id === 'netdisco' && !s.allLinkRows ? ' · 邻居自动发现已关闭' : ' · 邻居记录 ' + num(s.allLinkRows)),
+      );
+      if (s.arpRows != null) small(amount, '网关 ARP ' + num(s.arpRows) + ' 条');
+      if (s.linkIssue || s.arpIssue) small(amount, '附加表有缺项');
+      const compare = text('td', num(seed.overlap) + ' / ' + num(seed.nearOverlap));
+      const base = text(
+        'td',
+        seed.nativeComparable ? num(s.sameAsNative) + ' / ' + num(seed.nativeComparable) : '无可比样本',
+      );
+      if (seed.nativeUnaligned) small(base, '另有 ' + num(seed.nativeUnaligned) + ' 条本地记录缺少可比字段');
+      if (firstSource) {
+        name.rowSpan = compare.rowSpan = Object.keys(seed.sources).length;
+        name.className = compare.className = 'sharedCell';
+        row.append(name);
+      }
+      row.append(plat, quality, amount);
+      if (firstSource) row.append(compare);
+      row.append(base);
+      tb.append(row);
+      firstSource = false;
+    }
+    for (const n of seed.links || []) {
+      const row = text('tr'),
+        near = text('td'),
+        far = text('td');
+      near.append(anchor(seed.nativeId, seed.display));
+      small(near, n.port || '接口待核');
+      far.append(anchor(n.peerId, '查看目录对端'));
+      small(far, n.peerPort || '接口待核');
+      const info = text('td', n.method);
+      small(info, date(n.at));
+      row.append(text('td', platformLabel(n.source)), near, far, info);
+      nb.append(row);
+    }
+  }
+  ui('sourceHint').textContent =
+    '同一管理域内，按观察设备、VLAN、MAC 和端口核对。两边的原始行数各自统计。地址记录不能直接换算成设备台数。本地取证窗口 ' +
+    date(d.snapshotAt) +
+    '。';
+  const late = d.devices.some((seed) =>
+    Object.values(seed.sources).some(
+      (s) => s.pollStatus !== 'ok' || !s.observedAt || Date.now() - Date.parse(s.observedAt) > 2 * 3600000,
+    ),
+  );
+  ui('status').classList.toggle('warn', !!bad || late);
+  ui('status').textContent =
+    '汇总时间 ' +
+    date(d.generatedAt) +
+    '　·　' +
+    d.devices.length +
+    ' 个登记观察设备　·　' +
+    (bad
+      ? bad + ' 个 API 暂未取得本轮数据'
+      : late
+        ? '部分来源待补采或已过期，详见各自回执'
+        : '两套平台均有有效回执') +
+    (d.lastCycle?.status === 'deferred' ? '　·　最近调度已为既有任务让行' : '');
+}
+function matches(r) {
+  if (
+    (ui('binding').value === 'known' && !r.registeredId) ||
+    (ui('binding').value === 'unknown' && r.registeredId)
+  )
+    return false;
+  const seed = ui('seed').value,
+    prov = ui('platform').value;
+  const direction = ui('direction').value;
+  const locs = (r.locations || []).filter((l) => {
+    if (seed && l.seed !== seed) return false;
+    if (prov && !(prov === 'near' ? l.near : Object.hasOwn(l.reports, prov))) return false;
+    if (direction === 'edge') return l.accessHint;
+    if (direction === 'transit') return /互联|共享/.test(l.direction);
+    return true;
+  });
+  if (!locs.length) return false;
+  const q = ui('query').value.trim().toLowerCase();
+  if (!q) return true;
+  return [r.id, r.vendor || '', r.vlan == null ? '' : String(r.vlan), ...locs.map((l) => l.port)].some((v) =>
+    String(v).toLowerCase().includes(q),
+  );
+}
+function renderRecords() {
+  const list = state.rows.filter(matches),
+    pages = Math.max(1, Math.ceil(list.length / state.perPage));
+  state.page = Math.min(Math.max(state.page, 0), pages - 1);
+  const tb = ui('records');
+  tb.replaceChildren();
+  const display = list.slice(state.page * state.perPage, (state.page + 1) * state.perPage);
+  if (!display.some((x) => x.id === state.selected)) state.selected = display[0]?.id || null;
+  for (const r of display) {
+    const tr = text('tr');
+    if (r.id === state.selected) tr.className = 'chosen';
+    const id = text('td');
+    const btn = text('button', r.id, 'rowBtn');
+    btn.addEventListener('click', () => {
+      state.selected = r.id;
+      renderRecords();
+      ui('selected').scrollIntoView({ block: 'nearest' });
+    });
+    id.append(btn);
+    small(id, r.scope);
+    const b = text(
+      'td',
+      r.identityConflict
+        ? '登记冲突'
+        : r.registeredId
+          ? '已对齐登记标识'
+          : r.registeredAddressHint
+            ? '登记地址线索'
+            : '未对齐登记',
+    );
+    const src = [...new Set(r.locations.flatMap((v) => Object.keys(v.reports)))].map(platformLabel);
+    const tally = text('td', src.join(' / '));
+    small(tally, r.locations.length + ' 个观察位置');
+    tr.append(
+      id,
+      text('td', r.vlan ?? '待核'),
+      text('td', r.vendor || '未提供'),
+      b,
+      tally,
+      text('td', date(r.last)),
+    );
+    tb.append(tr);
+  }
+  if (!display.length) {
+    const r = text('tr'),
+      c = text('td', '没有符合筛选条件的地址记录。');
+    c.colSpan = 6;
+    r.append(c);
+    tb.append(r);
+  }
+  ui('pages').textContent = num(list.length) + ' 个地址记录 · ' + (state.page + 1) + ' / ' + pages + ' 页';
+  ui('prev').disabled = state.page === 0;
+  ui('next').disabled = state.page >= pages - 1;
+  showSelected(display.find((x) => x.id === state.selected));
+}
+function showSelected(r) {
+  const b = ui('selected');
+  b.replaceChildren();
+  if (!r) return;
+  b.append(text('h3', r.id + ' 的观察位置'));
+  const back = text('a', '返回筛选区');
+  back.href = '#directory';
+  b.append(back);
+  if (r.registeredId)
+    b.append(document.createTextNode('　'), anchor(r.registeredId, '查看已登记外设的本地取证'));
+  b.append(
+    text(
+      'p',
+      '试点首见 ' +
+        date(r.first) +
+        '　·　最近见到 ' +
+        date(r.last) +
+        '　·　地址线索 ' +
+        num(r.ipHints) +
+        ' 项。厂商标注来自地址前缀。',
+    ),
+  );
+  const wrap = text('div', undefined, 'scroller'),
+    t = text('table'),
+    head = text('thead'),
+    hr = text('tr');
+  for (const v of ['观察设备 / 接口', '端口性质', 'Netdisco 记录时刻', 'LibreNMS 表项时刻', '时间关系'])
+    hr.append(text('th', v));
+  head.append(hr);
+  t.append(head);
+  const body = text('tbody'),
+    seeds = seedMap();
+  for (const l of r.locations) {
+    const row = text('tr'),
+      ob = text('td'),
+      s = seeds.get(l.seed);
+    if (s) ob.append(anchor(s.nativeId, s.display));
+    small(ob, l.port);
+    row.append(
+      ob,
+      text('td', l.direction),
+      text('td', date(l.reports.netdisco)),
+      text('td', date(l.reports.librenms)),
+      text(
+        'td',
+        l.near ? '10 分钟内同口' : Object.keys(l.reports).length === 2 ? '两源时刻或 VLAN 待对齐' : '单方记录',
+      ),
+    );
+    body.append(row);
+  }
+  t.append(body);
+  wrap.append(t);
+  b.append(wrap);
+}
+async function read(url) {
+  const r = await fetch(url, { cache: 'no-store' });
+  if (!r.ok) throw Error('fetch');
+  return r.json();
+}
+async function refresh() {
+  if (state.busy) return;
+  state.busy = true;
+  ui('refresh').disabled = true;
+  try {
+    const d = await read('data/relations/provider-evidence.json');
+    if (
+      d.schema !== 1 ||
+      !Array.isArray(d.devices) ||
+      !/^data\/relations\/providers\/candidates-[a-f0-9]{20}\.json$/.test(d.detailPath)
+    )
+      throw Error('invalid');
+    const detail = d.detailPath === state.detailFile ? { records: state.rows } : await read(d.detailPath);
+    if (!Array.isArray(detail.records)) throw Error('invalid');
+    if (!state.summary) {
+      const params = new URL(location.href).searchParams;
+      if (['edge', 'transit'].includes(params.get('direction'))) ui('direction').value = params.get('direction');
+      if (['known', 'unknown'].includes(params.get('binding'))) ui('binding').value = params.get('binding');
+    }
+    const chosen = ui('seed').value;
+    state.summary = d;
+    state.rows = detail.records;
+    state.detailFile = d.detailPath;
+    ui('seed').replaceChildren();
+    option(ui('seed'), '', '全部设备');
+    for (const s of d.devices) option(ui('seed'), s.key, s.display);
+    ui('seed').value = chosen;
+    const deep = new URL(location.href).searchParams.get('device');
+    if (deep && !state.hasDeep) {
+      const seed = d.devices.find((s) => s.nativeId === deep),
+        keyList = d.registered?.[deep];
+      if (seed) ui('seed').value = seed.key;
+      else if (keyList?.length) ui('query').value = keyList[0];
+      state.hasDeep = true;
+    }
+    renderSources();
+    renderRecords();
+  } catch {
+    ui('status').className = 'status warn';
+    ui('status').textContent = state.summary
+      ? '未取得新版本，下面保留上次汇总 ' + date(state.summary.generatedAt) + '。'
+      : '尚未取得开源来源的有效汇总，当前结果未知。';
+  } finally {
+    state.busy = false;
+    ui('refresh').disabled = false;
+  }
+}
+for (const id of ['query', 'seed', 'platform', 'binding', 'direction'])
+  ui(id).addEventListener(id === 'query' ? 'input' : 'change', () => {
+    state.page = 0;
+    renderRecords();
+  });
+ui('prev').onclick = () => {
+  state.page--;
+  renderRecords();
+};
+ui('next').onclick = () => {
+  state.page++;
+  renderRecords();
+};
+ui('refresh').onclick = refresh;
+refresh();

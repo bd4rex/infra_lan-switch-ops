@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Publish only normalized, non-identifying evidence from local, read-only platform APIs."""
+
+import fcntl
+import hashlib
+import json
+import os
+import secrets
+import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+
+from adapters import EvidenceError, LocalAPI, librenms, netdisco
+from merge_evidence import PLATFORMS, aggregate
+from sample import DASH, SITE, STATE, load, now, save
+
+OUT = DASH / "data/relations"
+
+
+def local_key():
+    path = SITE / "alias.key"
+    try:
+        with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb") as f:
+            f.write(secrets.token_bytes(32))
+    except FileExistsError:
+        pass
+    key = path.read_bytes()
+    if len(key) != 32:
+        raise ValueError("invalid site identity key")
+    return key
+
+
+def history(records):
+    con = sqlite3.connect(STATE / "candidate-history.sqlite3")
+    try:
+        with con:
+            con.execute(
+                "CREATE TABLE IF NOT EXISTS history(id TEXT PRIMARY KEY,first TEXT NOT NULL,last TEXT NOT NULL)"
+            )
+            con.executemany(
+                "INSERT INTO history(id,first,last) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET first=min(first,excluded.first),last=max(last,excluded.last)",
+                ((r["id"], r.get("first") or r["last"], r["last"]) for r in records if r.get("last")),
+            )
+        times = dict((i, (f, l)) for i, f, l in con.execute("SELECT id,first,last FROM history"))
+        for r in records:
+            if r["id"] in times:
+                r["first"], r["last"] = times[r["id"]]
+    finally:
+        con.close()
+
+
+def run():
+    STATE.mkdir(parents=True, mode=0o700, exist_ok=True)
+    with (STATE / "export.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        seeds = load(SITE / "targets.json")
+        current = {r["ip"] for r in load(DASH / "collector/targets.json")}
+        if not seeds or any(s["ip"] not in current for s in seeds):
+            raise ValueError("invalid registered input")
+        previous = load(STATE / "normalized.json", {})
+        jobs = load(STATE / "jobs.json", {})
+        at = now()
+        gateways = {s["ip"] for s in seeds if s["key"] == "core"}
+
+        def fetch(item):
+            seed, provider = item
+            k = seed["key"]
+            event = jobs.get(k, {}).get(provider, {})
+            cached = previous.get(k, {}).get(provider, {})
+            try:
+                if provider == "netdisco":
+                    token = load(SITE / "net-api.json")["token"]
+                    result = netdisco(LocalAPI(15000, token), seed, gateways)
+                else:
+                    token = load(SITE / "libre-api.json")["token"]
+                    result = librenms(LocalAPI(18084, token), seed, gateways)
+                result.update(apiAt=at, apiIssue=None)
+            except (EvidenceError, OSError, TypeError, KeyError, ValueError) as ex:
+                result = dict(cached)
+                result["apiIssue"] = (
+                    str(ex) if isinstance(ex, EvidenceError) else "本机来源配置或数据不可用"
+                )
+            status = event.get("status", "unverified")
+            if (
+                status == "running"
+                and event.get("at")
+                and (datetime.now().astimezone() - datetime.fromisoformat(event["at"])).total_seconds()
+                > 300
+            ):
+                status = "timeout"
+            result.update(
+                attemptAt=at,
+                pollStatus=status,
+                pollAt=event.get("finished") or event.get("at"),
+                lastSuccessAt=event.get("lastSuccessAt"),
+            )
+            return k, provider, result
+
+        cache = {}
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            for k, p, v in pool.map(fetch, [(s, p) for s in seeds for p in PLATFORMS]):
+                cache.setdefault(k, {})[p] = v
+        native = load(OUT / "other-devices.json")
+        native_state = load(DASH / "relations/state/observations.json")
+        devices, records, lookup, linked, counts = aggregate(
+            seeds, cache, native, native_state, local_key()
+        )
+        history(records)
+        packed = json.dumps(
+            dict(schema=1, records=records), ensure_ascii=False, separators=(",", ":")
+        ).encode()
+        signature = hashlib.sha256(packed).hexdigest()[:20]
+        folder = OUT / "providers"
+        folder.mkdir(parents=True, mode=0o755, exist_ok=True)
+        folder.chmod(0o755)
+        detail = folder / ("candidates-" + signature + ".json")
+        if not detail.exists():
+            save(detail, dict(schema=1, records=records), 0o644)
+        summary = {
+            "schema": 1,
+            "generatedAt": at,
+            "snapshotAt": native.get("observedAt"),
+            "devices": devices,
+            "counts": counts,
+            "detailPath": "data/relations/providers/" + detail.name,
+            "registered": linked,
+            "versions": load(SITE / "versions.json", {}),
+            "lastCycle": load(STATE / "last-cycle.json", {}),
+            "schedule": "每小时轮完四个登记来源；基础与扩展巡检优先",
+        }
+        save(STATE / "normalized.json", cache)
+        save(STATE / "candidate-map.json", dict(generatedAt=at, items=lookup))
+        save(OUT / "provider-evidence.json", summary, 0o644)
+        # The summary references a completed immutable file. Retain recent versions for readers mid-request.
+        for f in sorted(folder.glob("candidates-*.json"), key=lambda p: p.stat().st_mtime, reverse=True)[
+            4:
+        ]:
+            if f != detail and f.parent == folder and len(f.stem) == 31:
+                f.unlink(missing_ok=True)
+        print(
+            json.dumps(
+                {"sources": len(seeds), "counts": counts, "snapshot": signature}, ensure_ascii=False
+            )
+        )
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    run()

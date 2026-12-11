@@ -99,7 +99,26 @@ function renderPaths(id){
   }
   if(clipped)root.append(make('small','先展示六条路径，可在端口表逐跳查看其余分支。','subtle'));
 }
+let platformSummary=null;
+async function loadPlatformSummary(){
+  try{
+    const response=await fetch('data/relations/provider-evidence.json',{cache:'no-store'});
+    if(!response.ok)return;
+    const data=await response.json();
+    if(data.schema===1&&Array.isArray(data.devices)){platformSummary=data;showPlatformEvidence();}
+  }catch{/* Independent provider data may be unavailable. */}
+}
+function showPlatformEvidence(){
+  const area=$('platformEvidence');if(!area)return;
+  area.replaceChildren();const d=platformSummary,id=vm.selected;if(!d||!id)return;
+  const seed=d.devices.find(s=>s.nativeId===id),keys=d.registered?.[id]||[];
+  if(!seed&&!keys.length)return;
+  const link=make('a',seed?'查看该设备的 Netdisco / LibreNMS 对照':'查看该登记外设的跨来源地址记录');
+  link.href='provider-evidence.html?device='+encodeURIComponent(id);
+  area.append(link,make('small',seed?' · 两平台同键 '+(seed.overlap??'待取')+' 条，观察时刻见明细。':' · 同硬件标识与作用域匹配，末端直连单独核验。'));
+}
 function renderObject(){
+  showPlatformEvidence();
   const n=vm.nodes.get(vm.selected);
   if(!n){
     $('objectName').textContent='暂无设备记录';$('objectMeta').textContent='';$('notice').replaceChildren();$('paths').replaceChildren();$('connections').replaceChildren();$('edgePages').textContent='';return;
@@ -169,6 +188,7 @@ async function load(){
     const deep=new URL(location.href).searchParams.get('device');
     if(!vm.nodes.has(vm.selected))vm.selected=vm.nodes.has(deep)?deep:listRows()[0]?.id||null;
     statusBar(d);stats(d);renderList();renderObject();renderCoverage(d);
+    void loadPlatformSummary();
   }catch{
     vm.readFailed=true;if(vm.data){renderList();renderObject();}
     $('status').className='status warn';$('status').textContent=vm.data?'刷新未取得有效结果。保留下方上次的数据，采样时间 '+when(vm.data.observedAt)+'。':'尚未取得扩展发现结果。基础巡检可在上方单独查看。';

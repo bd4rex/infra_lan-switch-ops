@@ -1,0 +1,38 @@
+[
+  {
+    "alias": "net-pg",
+    "source": "netdisco/netdisco@sha256:3aed5cbc051b79198b1f30258393faea0014e667a57d6fb88c9119bc5cb62ec7",
+    "config": "sha256:6baa026b8fc098df8e9ea2905a608b2928110a06a480bc20ffdf3325e7f25f92",
+    "version": "18"
+  },
+  {
+    "alias": "net-backend",
+    "source": "netdisco/netdisco@sha256:fe0e925ebf7e33cb86d5208cda153e1492c321c558328ffdeb81f92e3806f088",
+    "config": "sha256:786b5f6668e8b0da354df520d9f2db388911391fbe95a25bbc223410a4246f6e",
+    "version": "2.122000"
+  },
+  {
+    "alias": "net-web",
+    "source": "netdisco/netdisco@sha256:27cfede9b43f43b1d1c1369389ec0bc93cf782d8fee1f3d0372655f73a0cdfb3",
+    "config": "sha256:c2f3d649b11691422050064bf640f433c2571e237e1c864a1bced12256a69562",
+    "version": "2.122000"
+  },
+  {
+    "alias": "libre-app",
+    "source": "librenms/librenms@sha256:80d25b6788efa9fe2c1c6eefc57e5d08c1657c940addbcfb5d4a8b91c0144385",
+    "config": "sha256:b3b145edf3715b5d51801739cef45835913218a5a43c90e737415f277763a703",
+    "version": "26.11.0"
+  },
+  {
+    "alias": "libre-db",
+    "source": "library/mariadb@sha256:c4186ae3f2e420e9e378fdea6b641a17f353174bfc2f13317bb8c2adcc3164e5",
+    "config": "sha256:95efc8020f1112d18d3bc32367d7c49b137d565932d9016edf8082d7d860de0a",
+    "version": "12.3.4"
+  },
+  {
+    "alias": "libre-redis",
+    "source": "library/redis@sha256:a2c8f9d7c49c74ebd2945e3798c71606545c5f0d90d03e9ec4a2bb8d4f56df36",
+    "config": "sha256:80e30606f3b71dd33a2bd4c915ad9af30882ed738815829b35a19b111a0f923d",
+    "version": "7.2.17"
+  }
+]

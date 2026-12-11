@@ -1,0 +1,17 @@
+[Unit]
+Description=Independent read-only campus observer (%i)
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/python3 -B /var/lib/ops-observers/bin/stack.py up %i
+ExecStop=/usr/bin/python3 -B /var/lib/ops-observers/bin/stack.py down %i
+Nice=12
+CPUWeight=20
+IOWeight=20
+KillMode=process
+TimeoutStartSec=600
+TimeoutStopSec=90
+[Install]
+WantedBy=multi-user.target

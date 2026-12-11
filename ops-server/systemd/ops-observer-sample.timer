@@ -1,0 +1,9 @@
+[Unit]
+Description=Stagger the four enrolled observer samples
+[Timer]
+OnCalendar=*-*-* *:12,22,42,52:00
+AccuracySec=1s
+Persistent=false
+Unit=ops-observer-sample.service
+[Install]
+WantedBy=timers.target

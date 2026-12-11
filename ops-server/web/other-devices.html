@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>其他设备与连接关系 · 内网运维平台</title><link rel="icon" href="data:,"><link rel="stylesheet" href="relations.css"><script src="relations.js" defer></script></head>
-<body><header><div class="head"><a href="dashboard.html">← 基础巡检</a><span>内网运维平台</span></div></header>
+<body><header><div class="head"><a href="dashboard.html">← 基础巡检</a><a href="provider-evidence.html">开源来源对照 →</a></div></header>
 <main>
 <section class="intro"><div><h1>其他设备<span>与连接关系</span></h1><p>查看设备连向哪一层、在哪个端口被看见，以及这个判断来自哪张表。</p></div><button type="button" id="refresh">刷新结果</button></section>
 <p class="status" id="status" role="status">正在读取扩展发现结果…</p>
@@ -12,7 +12,7 @@
 <label class="check"><input id="history" type="checkbox" checked>同时显示最近一次留存的关系</label>
 <div id="list" class="list"></div><div class="pager"><button id="previous" aria-label="上一页">‹</button><span id="pages"></span><button id="next" aria-label="下一页">›</button></div></section>
 <section class="panel detail" aria-live="polite"><div class="eyeline" id="objectSource">设备详情</div><h2 id="objectName">选择设备</h2><p id="objectMeta"></p>
-<div id="notice"></div><h3>上层路径</h3><div id="paths"></div>
+<div id="notice"></div><p id="platformEvidence" class="small" aria-live="polite"></p><h3>上层路径</h3><div id="paths"></div>
 <h3>端口与对端</h3><div class="scroller"><table><thead><tr><th>关系方向</th><th>本设备端口</th><th>另一端设备 / 端口</th><th>发现方法与结论</th><th>观测时间</th></tr></thead><tbody id="connections"></tbody></table></div><p id="edgePages" class="small"></p></section>
 </div>
 <details class="panel"><summary>采集范围与各来源覆盖</summary><p id="coverage"></p><div class="scroller"><table><thead><tr><th>已登记来源</th><th>LLDP 邻居表</th><th>外设 MAC 定向查询</th><th>最近有效邻居观测</th></tr></thead><tbody id="sourceRows"></tbody></table></div></details>
