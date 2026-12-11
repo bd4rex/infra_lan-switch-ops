@@ -658,7 +658,7 @@
 
       <section>
         <h2>
-          需要留意的地方
+          历史盘点注意项
           <span class="hint">按影响排序，点击展开证据与建议</span>
         </h2>
         <div id="findings"></div>
@@ -730,7 +730,7 @@
             <div class="note" id="method"></div>
           </div>
           <div class="card">
-            <h3>本次未取得，需要补的证据</h3>
+            <h3>当时未取得的证据</h3>
             <ul class="plain" id="gaps"></ul>
           </div>
         </div>
@@ -1138,7 +1138,7 @@
         <td>${esc(d.area)}</td>
         <td>${days(d.uptimeDays)}</td>
         <td><span class="pbar"><i style="width:${pct}%"></i></span> <span style="color:var(--muted)">${d.st.up}/${d.st.total}</span></td>
-        <td title="${d.vendor === "Aruba" && d.errTotal > 100000 ? "该平台计数为全口汇总口径，需 CLI 复核" : ""}" style="color:${d.errTotal > 10000 ? "var(--warn)" : d.errTotal > 0 ? "#c8d2de" : "var(--dim)"}">${d.errTotal ? nf(d.errTotal) : "—"}${d.vendor === "Aruba" && d.errTotal > 100000 ? '<span style="color:var(--dim);font-size:10px"> 待复核</span>' : ""}</td>
+        <td title="${d.vendor === "Aruba" && d.errTotal > 100000 ? "该平台计数为全口汇总口径，需 CLI 复核" : ""}" style="color:${d.errTotal > 10000 ? "var(--warn)" : d.errTotal > 0 ? "var(--text)" : "var(--dim)"}">${d.errTotal ? nf(d.errTotal) : "—"}${d.vendor === "Aruba" && d.errTotal > 100000 ? '<span style="color:var(--dim);font-size:10px"> 待复核</span>' : ""}</td>
         <td><span class="st"><i class="dot ${stCls(d.status)}"></i>${d.status}</span></td>
       </tr>`;
             })

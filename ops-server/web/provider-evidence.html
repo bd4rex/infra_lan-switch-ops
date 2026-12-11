@@ -107,9 +107,28 @@
         <button id="refresh" type="button">刷新数据</button>
       </section>
       <p id="status" class="status" role="status">正在读取服务器结果…</p>
+      <section class="panel" id="campaign" hidden aria-live="polite">
+        <h2>本轮全网取数</h2>
+        <p id="campaignStatus"></p>
+        <progress
+          id="campaignProgress"
+          max="90"
+          value="0"
+          style="width: 100%; accent-color: var(--accent)"
+        ></progress>
+        <p id="campaignSummary" class="small"></p>
+      </section>
       <section class="stats" id="metrics" aria-label="试点观测概况"></section>
       <section class="panel section">
         <h2>每台来源设备的实际回执</h2>
+        <div class="controls">
+          <label
+            >筛选观察设备<input
+              id="sourceQuery"
+              type="search"
+              placeholder="设备型号、登记编号或取数状态"
+          /></label>
+        </div>
         <div class="scroller">
           <table>
             <thead>
@@ -124,6 +143,11 @@
             </thead>
             <tbody id="sourceRows"></tbody>
           </table>
+        </div>
+        <div class="pager">
+          <button id="sourcePrev">前一组来源</button
+          ><span id="sourcePages"></span
+          ><button id="sourceNext">后一组来源</button>
         </div>
         <p id="sourceHint" class="small"></p>
       </section>
@@ -148,6 +172,7 @@
             >观察方向<select id="direction">
               <option value="">全部方向</option>
               <option value="edge">接入层单地址且两源同口</option>
+              <option value="unique">唯一交换机端口线索</option>
               <option value="transit">互联、聚合或共享</option>
             </select></label
           >

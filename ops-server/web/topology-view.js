@@ -99,9 +99,7 @@
   function port(edge) {
     const n = model.nodes.find((n) => n.id === edge.a),
       d = data.telemetry?.devices?.find((d) => d.name === nodeName(n || {})),
-      p = d?.interfaces?.rows?.find(
-        (p) => p.name === edge.aPort || p.alias === edge.aPort,
-      );
+      p = M.findInterface(d?.interfaces?.rows || [], edge.aPort);
     if (!d || !M.fresh(d.seenAt, 20)) return { reason: "采样未取得或已过期" };
     return p ? { ...p, at: d.seenAt } : { reason: "此端口未取得流量字段" };
   }

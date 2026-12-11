@@ -811,3 +811,35 @@ details dd {
     grid-template-columns: 1fr;
   }
 }
+body[data-page="inventory"] thead th {
+  background: var(--panel2);
+  color: var(--muted);
+}
+body[data-page="inventory"] tbody tr:hover {
+  background: var(--panel2);
+}
+body[data-page="inventory"] .plain,
+body[data-page="inventory"] .plain li {
+  color: var(--muted);
+}
+body[data-page="inventory"] #drawer {
+  background: var(--panel);
+  color: var(--text);
+}
+body[data-page="inventory"] .btn.on {
+  background: var(--info-bg);
+  border-color: var(--blue);
+  color: var(--blue);
+}
+body[data-page="inventory"] .legacy-header > a {
+  color: var(--blue) !important;
+}
+.ops-app #campaignProgress {
+  accent-color: var(--accent);
+  width: 100%;
+}
+.ops-app .source-controls {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}

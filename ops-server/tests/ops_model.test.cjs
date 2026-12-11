@@ -1,6 +1,16 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const M = require("../web/ops-model.js");
+test("exact interface identity wins over ambiguous descriptions", () => {
+  const rows = [
+    { name: "port-1", alias: "uplink" },
+    { name: "port-2", alias: "uplink" },
+    { name: "uplink", alias: "backbone" },
+  ];
+  assert.equal(M.findInterface(rows, "uplink"), rows[2]);
+  assert.equal(M.findInterface(rows.slice(0, 2), "uplink"), null);
+  assert.equal(M.findInterface(rows, "backbone"), rows[2]);
+});
 const at = "2026-12-11T12:30:00+08:00",
   now = Date.parse(at),
   frame = (t) => ({ ts: t }),

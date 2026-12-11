@@ -113,6 +113,12 @@
     if (values.some((v) => v.startsWith(q))) return 70;
     return terms.every((t) => hay.includes(t)) ? 30 : 0;
   }
+  function findInterface(rows, label) {
+    const exact = rows.filter((row) => row.name === label);
+    if (exact.length) return exact.length === 1 ? exact[0] : null;
+    const aliases = rows.filter((row) => row.alias && row.alias === label);
+    return aliases.length === 1 ? aliases[0] : null;
+  }
   const api = {
     finite,
     age,
@@ -126,6 +132,7 @@
     norm,
     mac,
     searchScore,
+    findInterface,
   };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.OpsModel = api;
