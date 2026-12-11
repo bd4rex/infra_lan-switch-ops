@@ -62,7 +62,7 @@ def validate(value):
 
 def read_current():
     path = ROOT / 'current.json'
-    return json.loads(path.read_text()) if path.exists() else {'schema': 1, 'version': 0, 'confirmed': False, 'nodes': [], 'edges': []}
+    return json.loads(path.read_text(encoding='utf-8')) if path.exists() else {'schema': 1, 'version': 0, 'confirmed': False, 'nodes': [], 'edges': []}
 
 
 def save(value, expected):

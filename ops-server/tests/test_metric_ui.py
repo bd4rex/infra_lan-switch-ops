@@ -50,9 +50,10 @@ class TopologyPersistence(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             previous=topology_api.ROOT;topology_api.ROOT=Path(folder)
             try:
-                graph={'nodes':[{'id':'a','name':'Switch A'},{'id':'b','name':'Switch B'}],'edges':[{'id':'ab','a':'a','b':'b','aPort':'1','bPort':'2'}],'confirmed':True}
+                graph={'nodes':[{'id':'a','name':'中文交换机 A'},{'id':'b','name':'Switch B'}],'edges':[{'id':'ab','a':'a','b':'b','aPort':'1','bPort':'2'}],'confirmed':True}
                 first=topology_api.save(graph,0)
                 self.assertEqual(len(topology_api.read_current()['nodes']),2)
+                self.assertEqual(topology_api.read_current()['nodes'][0]['name'],'中文交换机 A')
                 with self.assertRaises(FileExistsError):topology_api.save(graph,0)
                 second=topology_api.save(graph,1)
                 self.assertEqual(second['version'],2)
