@@ -193,8 +193,12 @@
             .filter(Boolean),
         ),
       ].map((tag) => {
-        const count = g.members.filter((m) => media[m.raw.medium] === tag || m.raw.feature === tag).length;
-        return count < g.count ? tag + "（" + count + "/" + g.count + "）" : tag;
+        const count = g.members.filter(
+          (m) => media[m.raw.medium] === tag || m.raw.feature === tag,
+        ).length;
+        return count < g.count
+          ? tag + "（" + count + "/" + g.count + "）"
+          : tag;
       });
       const speedText = speeds.length
         ? g.count > 1 && speeds.every((v) => v === speeds[0])

@@ -112,6 +112,8 @@ def run(cached=False, refresh_keys=None):
                 pollStatus=status,
                 pollAt=event.get("finished") or event.get("at"),
                 lastSuccessAt=event.get("lastSuccessAt"),
+                collectionScope=event.get("collectionScope", "full"),
+                omissions=event.get("omissions", []),
             )
             return k, provider, result
 

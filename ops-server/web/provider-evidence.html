@@ -108,8 +108,23 @@
         <button id="refresh" type="button">刷新数据</button>
       </section>
       <p id="status" class="status" role="status">正在读取服务器结果…</p>
+      <section class="panel" id="investigation" hidden>
+        <h2>新增标识定位复核</h2>
+        <p id="investigationSummary"></p>
+        <p id="investigationScope" class="hint"></p>
+        <details>
+          <summary>查看原因、采集修复与逐项证据</summary>
+          <ul id="investigationFindings"></ul>
+          <div class="scroller" style="max-height: 520px" tabindex="0">
+            <table style="min-width: 800px">
+              <thead><tr><th>原轮次标识</th><th>原先未定位原因</th><th>补充位置与方法</th><th>仍缺什么</th></tr></thead>
+              <tbody id="investigationRows"></tbody>
+            </table>
+          </div>
+        </details>
+      </section>
       <section class="panel" id="campaign" hidden aria-live="polite">
-        <h2>本轮全网取数</h2>
+        <h2 id="campaignTitle">全网轮次取数</h2>
         <p id="campaignStatus"></p>
         <progress
           id="campaignProgress"
@@ -174,6 +189,7 @@
               <option value="">全部方向</option>
               <option value="edge">接入层单地址且两源同口</option>
               <option value="unique">唯一交换机端口线索</option>
+                <option value="wireless">无线 AP 关联</option>
               <option value="transit">互联、聚合或共享</option>
             </select></label
           >

@@ -410,7 +410,8 @@
     const footer = panel.querySelector(".graph-footer").offsetHeight;
     const summary = panel.querySelector(".graph-table summary").offsetHeight;
     const top = canvas.getBoundingClientRect().top + window.scrollY;
-    canvas.style.height = Math.max(320, window.innerHeight - top - footer - summary - 56) + "px";
+    canvas.style.height =
+      Math.max(320, window.innerHeight - top - footer - summary - 56) + "px";
     return true;
   }
   function draw(doFit = false) {
