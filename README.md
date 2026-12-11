@@ -12,20 +12,22 @@
 
 [开源来源对照](ops-server/PROVIDERS.md)把 Netdisco 与 LibreNMS 的试点记录接入“其他设备”页，支持核对接口、时间差、地址登记与上联排除依据。
 
-### 探测策略图
+### 采集与判读结构
 
-按行查看发起方、协议与证据，按列查找设备。前四项已用于定时采集，其余可按管理网段和设备能力选用。点击图片可查看原图。
+```mermaid
+flowchart LR
+    s["管理服务器"] --> b["基础巡检"]
+    s --> r["独立扩展发现"]
+    r --> p["Netdisco / LibreNMS"]
+    p --> t["交换机邻居与 MAC 表"]
+    p --> a["三层网关 ARP"]
+    t --> e["来源、VLAN、端口、时间"]
+    a --> e
+    e --> i["地址登记或待识别"]
+    e --> l["互联、共享或接入线索"]
+```
 
-[![校园网设备探测策略图，按发起方和协议对照八类设备](ops-server/assets/discovery-strategy.png)](ops-server/assets/discovery-strategy.png)
-
-<details>
-<summary>图中协议参考</summary>
-
-- [网桥端口与 VLAN 转发表（Q-BRIDGE-MIB）](https://datatracker.ietf.org/doc/html/rfc4363) · [PoE 供电侧状态](https://datatracker.ietf.org/doc/html/rfc3621)
-- [IPv4 ARP](https://datatracker.ietf.org/doc/html/rfc826) · [IPv6 邻居发现](https://datatracker.ietf.org/doc/html/rfc4861) · [DHCP 中继 Option 82](https://datatracker.ietf.org/doc/html/rfc3046)
-- [RADIUS 记账](https://datatracker.ietf.org/doc/html/rfc2866) · [DNS 服务发现](https://datatracker.ietf.org/doc/html/rfc6763) · [ONVIF 网络接口规范](https://www.onvif.org/profiles/specifications/)
-
-</details>
+[完整协议覆盖表与定位流程](ops-server/assets/discovery-strategy.md)包含服务器、交换机、网关和无线平台的职责，以及每种方法能覆盖的终端。
 
 ## 日常任务入口
 

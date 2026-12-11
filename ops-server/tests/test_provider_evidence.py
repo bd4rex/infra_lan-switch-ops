@@ -41,6 +41,17 @@ def compare(nd, ln, native=None, state=None, issue=None):
 
 
 class Providers(unittest.TestCase):
+    def test_two_access_ports_are_not_a_unique_location(self):
+        native = {"nodes": [dict(id="device", category="基础设备", tier=2)]}
+        left = [row(port="GE1/0/7"), row(port="GE1/0/8")]
+        _, records, _, _, counts = compare(left, left, native)
+        self.assertEqual(counts["accessHints"], 1)
+        self.assertEqual(counts["uniquePortKeys"], 0)
+        self.assertEqual(counts["ambiguousPortKeys"], 1)
+        self.assertEqual(records[0]["locationStatus"], "多处接入口线索")
+        result = compare([row()], [row()], native)[4]
+        self.assertEqual(result["uniquePortKeys"], 1)
+
     def test_site_template_keeps_scope_and_authentication_restrictions(self):
         import prepare_site
 

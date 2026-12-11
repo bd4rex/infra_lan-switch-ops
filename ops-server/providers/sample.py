@@ -182,13 +182,17 @@ def main():
             or any(str(ipaddress.IPv4Address(v["ip"])) not in authorized for v in listed)
         ):
             raise ValueError("试点资料与基础登记清单不一致")
+        routine_keys = load(SITE / "routine-keys.json", [])
+        routine = [s for s in listed if not routine_keys or s["key"] in routine_keys]
+        if not routine:
+            raise ValueError("routine selection has no registered targets")
         slot = load(STATE / "rotation.json", {"next": 0})
         if a.seed:
             seed = next((s for s in listed if s["key"] == a.seed), None)
             if seed is None:
                 raise SystemExit("unknown registered role")
         else:
-            seed = listed[slot["next"] % len(listed)]
+            seed = routine[slot["next"] % len(routine)]
         if budget() < 25:
             save(
                 STATE / "last-cycle.json", dict(at=now(), status="deferred", reason="基础或关系巡检优先")
@@ -276,7 +280,7 @@ def main():
                 flush=True,
             )
         if not a.seed:
-            save(STATE / "rotation.json", {"next": (slot["next"] + 1) % len(listed)})
+            save(STATE / "rotation.json", {"next": (slot["next"] + 1) % len(routine)})
         summary = {p: r["status"] for p, r in receipts.get(seed["key"], {}).items()}
         outcome = "ok" if summary and all(x == "ok" for x in summary.values()) else "partial"
         if "deferred" in summary.values():

@@ -1,4 +1,4 @@
-"""Create private first-install settings from the operator-approved four registered targets."""
+"""Create private first-install settings from the operator-approved registered targets."""
 
 import ipaddress
 import json
@@ -30,8 +30,12 @@ def main():
     site.mkdir(mode=0o700, parents=True, exist_ok=True)
     targets = load(base / "collector/targets.json")
     rows = load(site / "targets.json")
-    if len(rows) != 4 or len({s["ip"] for s in rows}) != 4 or len({s["key"] for s in rows}) != 4:
-        raise ValueError("需明确选择四个不同的已登记样本")
+    if (
+        not rows
+        or len({s["ip"] for s in rows}) != len(rows)
+        or len({s["key"] for s in rows}) != len(rows)
+    ):
+        raise ValueError("需明确选择互不重复的已登记来源")
     if sum(s["key"] == "core" for s in rows) != 1:
         raise ValueError("需指定一个 core 网关")
     if not all(any(str(ipaddress.IPv4Address(r["ip"])) == v["ip"] for v in targets) for r in rows):

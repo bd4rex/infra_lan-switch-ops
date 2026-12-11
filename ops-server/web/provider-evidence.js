@@ -1,6 +1,15 @@
 'use strict';
 const ui = (id) => document.getElementById(id);
-const state = { summary: null, rows: [], detailFile: null, selected: null, page: 0, perPage: 20, busy: false };
+const state = {
+  summary: null,
+  rows: [],
+  detailFile: null,
+  selected: null,
+  page: 0,
+  perPage: 20,
+  busy: false,
+  sourcePage: 0,
+};
 const names = { netdisco: 'Netdisco', librenms: 'LibreNMS' };
 const statuses = {
   ok: '完成',
@@ -58,7 +67,27 @@ function renderSources() {
   const nb = ui('neighbors');
   nb.replaceChildren();
   let bad = 0;
-  for (const seed of d.devices) {
+  const sourceQuery = ui('sourceQuery').value.trim().toLowerCase();
+  const sourceList = d.devices.filter(
+    (s) =>
+      !sourceQuery ||
+      (
+        s.display +
+        ' ' +
+        Object.values(s.sources)
+          .map((p) => statuses[p.pollStatus] || p.pollStatus)
+          .join(' ')
+      )
+        .toLowerCase()
+        .includes(sourceQuery),
+  );
+  const totalPages = Math.max(1, Math.ceil(sourceList.length / 10));
+  state.sourcePage = Math.max(0, Math.min(state.sourcePage, totalPages - 1));
+  ui('sourcePages').textContent =
+    sourceList.length + ' 台来源 · ' + (state.sourcePage + 1) + ' / ' + totalPages + ' 组';
+  ui('sourcePrev').disabled = state.sourcePage === 0;
+  ui('sourceNext').disabled = state.sourcePage >= totalPages - 1;
+  for (const seed of sourceList.slice(state.sourcePage * 10, (state.sourcePage + 1) * 10)) {
     let firstSource = true;
     for (const [id, s] of Object.entries(seed.sources)) {
       const row = text('tr'),
@@ -117,6 +146,7 @@ function renderSources() {
     '同一管理域内，按观察设备、VLAN、MAC 和端口核对。两边的原始行数各自统计。地址记录不能直接换算成设备台数。本地取证窗口 ' +
     date(d.snapshotAt) +
     '。';
+  bad = d.devices.reduce((n, s) => n + Object.values(s.sources).filter((p) => p.apiIssue).length, 0);
   const late = d.devices.some((seed) =>
     Object.values(seed.sources).some(
       (s) => s.pollStatus !== 'ok' || !s.observedAt || Date.now() - Date.parse(s.observedAt) > 2 * 3600000,
@@ -148,6 +178,7 @@ function matches(r) {
   const locs = (r.locations || []).filter((l) => {
     if (seed && l.seed !== seed) return false;
     if (prov && !(prov === 'near' ? l.near : Object.hasOwn(l.reports, prov))) return false;
+    if (direction === 'unique') return r.locationStatus === '唯一接入口线索' && l.accessHint;
     if (direction === 'edge') return l.accessHint;
     if (direction === 'transit') return /互联|共享/.test(l.direction);
     return true;
@@ -289,7 +320,8 @@ async function refresh() {
     if (!Array.isArray(detail.records)) throw Error('invalid');
     if (!state.summary) {
       const params = new URL(location.href).searchParams;
-      if (['edge', 'transit'].includes(params.get('direction'))) ui('direction').value = params.get('direction');
+      if (['edge', 'unique', 'transit'].includes(params.get('direction')))
+        ui('direction').value = params.get('direction');
       if (['known', 'unknown'].includes(params.get('binding'))) ui('binding').value = params.get('binding');
     }
     const chosen = ui('seed').value;
@@ -334,4 +366,63 @@ ui('next').onclick = () => {
   renderRecords();
 };
 ui('refresh').onclick = refresh;
+ui('sourceQuery').oninput = () => {
+  state.sourcePage = 0;
+  renderSources();
+};
+ui('sourcePrev').onclick = () => {
+  state.sourcePage--;
+  renderSources();
+};
+ui('sourceNext').onclick = () => {
+  state.sourcePage++;
+  renderSources();
+};
+async function campaignStatus() {
+  try {
+    const d = await read('data/relations/provider-batch.json');
+    if (d.schema !== 1 || !Number.isInteger(d.total)) return;
+    ui('campaign').hidden = false;
+    ui('campaignProgress').max = d.total;
+    ui('campaignProgress').value = d.completed;
+    const states = { running: '采集中', waiting: '等待错峰窗口', complete: '本轮取数已结束' };
+    ui('campaignStatus').textContent =
+      (states[d.state] || d.state) +
+      ' · 已处理 ' +
+      d.completed +
+      ' / ' +
+      d.total +
+      ' 台 · 两平台成功来源 ' +
+      d.sourcesOK +
+      ' / ' +
+      d.total * 2;
+    ui('campaignSummary').textContent =
+      '开始 ' +
+      date(d.startedAt) +
+      ' · 已分 ' +
+      d.batches +
+      ' 批 · 累计让行约 ' +
+      Math.round(d.waitSeconds / 60) +
+      ' 分钟。下方结果以各自观测时间为准。';
+    if (d.report) {
+      const r = d.report;
+      ui('campaignSummary').textContent +=
+        ' 本轮地址 ' +
+        r.after +
+        '，相对开始快照新增 ' +
+        r.added +
+        '、本轮未再观察到 ' +
+        r.absent +
+        '。唯一接入口线索 ' +
+        r.uniquePorts +
+        '，物理直连仍按独立证据核验。';
+    }
+  } catch {
+    /* A one-off campaign is optional. */
+  }
+}
+campaignStatus();
+setInterval(() => {
+  if (!document.hidden) campaignStatus();
+}, 15000);
 refresh();
