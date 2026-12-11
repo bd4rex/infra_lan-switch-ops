@@ -49,7 +49,7 @@
     '<button id="editTopology" aria-label="编辑拓扑">维护</button><button id="addTopologyNode" hidden>加设备</button><button id="saveTopology" hidden>保存位置 / 结构</button><button id="cancelTopology" hidden>放弃修改</button><span id="topologyMessage" role="status"></span>';
   tools.append(controls);
   $("graphPanel").querySelector(".graph-footer").innerHTML =
-    '<span class="legend-direction"><b>箭头指向接收端</b><span>箭头数值＝该方向平均流量</span><span>灰字＝速率 / 线路特征</span><span>拖动节点可调整位置</span></span><span id="topologyMode"></span><span id="graphStatus" role="status"></span>';
+    '<span class="legend-direction"><b>箭头指向接收端</b><span>箭头数值＝该方向平均流量</span><span>灰字＝速率 / 线路特征</span><span>拖节点改位置 · 拖空白平移</span></span><span id="topologyMode"></span><span id="graphStatus" role="status"></span>';
   const dialog = document.createElement("dialog");
   dialog.id = "topologySaveDialog";
   dialog.className = "topology-save-dialog";
@@ -393,11 +393,19 @@
       },
     ];
   }
-  function fit() {
+  function fit(readable = false) {
     if (!cy) return;
     sizeCanvas();
     cy.resize();
     cy.fit(undefined, 34);
+    if (
+      readable === true &&
+      $("networkGraph").offsetWidth < 760 &&
+      cy.zoom() < 0.8
+    ) {
+      cy.zoom(0.8);
+      cy.center();
+    }
     if (cy.zoom() > 1.25) {
       cy.zoom(1.25);
       cy.center();
@@ -570,7 +578,7 @@
     if (!$("graphValues").checked)
       cy.edges().not(".spec").addClass("labels-off");
     else cy.edges().removeClass("labels-off");
-    if (doFit) requestAnimationFrame(fit);
+    if (doFit) requestAnimationFrame(() => fit(true));
     renderLinks();
     const physical = shownGroups.reduce((n, g) => n + g.count, 0);
     $("graphStatus").textContent =
@@ -1023,7 +1031,7 @@
         if (!cy) draw(true);
         else if (sizeCanvas()) {
           cy.resize();
-          if (!dirty) fit();
+          if (!dirty) fit(true);
         }
       }),
   };
