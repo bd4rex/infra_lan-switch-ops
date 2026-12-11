@@ -46,6 +46,20 @@ class WirelessRetention(unittest.TestCase):
         self.assertIsNone(v['aps'][0]['online']);self.assertIsNone(v['stations'][0]['associated'])
 
 class TopologyPersistence(unittest.TestCase):
+    def test_scoped_layout_and_line_features_survive_save(self):
+        with tempfile.TemporaryDirectory() as folder:
+            old_root=topology_api.ROOT;topology_api.ROOT=Path(folder)
+            try:
+                graph={'nodes':[{'id':'core','name':'核心','icon':'layer3-switch'},{'id':'b','name':'楼宇'}],'edges':[{'id':'ab','a':'core','b':'b','medium':'fiber','feature':'楼宇上联'}],'layouts':{'backbone':{'core':{'x':123.5,'y':84}},'area:1号楼':{'core':{'x':42,'y':50}}},'confirmed':False}
+                topology_api.save(graph,0)
+                saved=topology_api.read_current()
+                self.assertEqual(saved['layouts']['backbone']['core']['x'],123.5)
+                self.assertEqual(saved['layouts']['area:1号楼']['core']['x'],42)
+                self.assertEqual(saved['edges'][0]['medium'],'fiber')
+                self.assertEqual(saved['nodes'][0]['icon'],'layer3-switch')
+                graph['layouts']['backbone']['missing']={'x':1,'y':2}
+                with self.assertRaises(ValueError):topology_api.validate(graph)
+            finally:topology_api.ROOT=old_root
     def test_version_conflict_and_retained_structure(self):
         with tempfile.TemporaryDirectory() as folder:
             previous=topology_api.ROOT;topology_api.ROOT=Path(folder)

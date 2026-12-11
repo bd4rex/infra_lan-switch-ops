@@ -2,335 +2,519 @@
   "use strict";
   const $ = (id) => document.getElementById(id),
     M = OpsModel,
-    e = (v) =>
-      String(v ?? "").replace(
-        /[&<>"']/g,
-        (c) =>
-          ({
-            "&": "&amp;",
-            "<": "&lt;",
-            ">": "&gt;",
-            '"': "&quot;",
-            "'": "&#39;",
-          })[c],
-      );
-  const date = (v) => (v ? String(v).replace("T", " ").slice(0, 19) : "未取得"),
-    rate = (v) =>
-      !Number.isFinite(v)
-        ? "未取得"
-        : v >= 1e9
-          ? (v / 1e9).toFixed(2) + " G"
-          : v >= 1e6
-            ? (v / 1e6).toFixed(1) + " M"
-            : v >= 1e3
-              ? (v / 1e3).toFixed(1) + " K"
-              : Math.round(v) + " bps";
+    T = TopologyData;
+  const esc = (v) =>
+    String(v ?? "").replace(
+      /[&<>"']/g,
+      (c) =>
+        ({
+          "&": "&amp;",
+          "<": "&lt;",
+          ">": "&gt;",
+          '"': "&quot;",
+          "'": "&#39;",
+        })[c],
+    );
+  const date = (v) => (v ? String(v).replace("T", " ").slice(0, 19) : "未取得");
+  const clone = (v) => JSON.parse(JSON.stringify(v));
+  const iconOptions = [
+    ["", "自动识别"],
+    ["router", "路由器"],
+    ["layer3-switch", "三层交换机"],
+    ["switch", "交换机"],
+    ["wireless-controller", "无线控制器"],
+    ["access-point", "无线 AP"],
+  ];
   let cy,
     data = {},
     model = null,
-    editing = false,
     dirty = false,
-    selected = null,
+    editing = false,
     focus = null,
-    visibleEdges = [],
-    key = "";
+    selected = null,
+    shownGroups = [],
+    allGroups = [],
+    dragging = false,
+    detailToken = 0;
+  const tools = $("graphPanel").querySelector(".graph-tools");
+  const switches = document.createElement("div");
+  switches.className = "graph-extra-controls";
+  switches.style.display = "contents";
+  switches.innerHTML =
+    '<label class="check"><input id="graphMembers" type="checkbox">展开成员</label><label class="check"><input id="graphValues" type="checkbox" checked>流量</label>';
+  tools.append(switches);
   const controls = document.createElement("div");
   controls.className = "topology-maintain";
   controls.innerHTML =
-    '<span id="topologyMode" class="small"></span><button id="editTopology" class="quiet-button">编辑拓扑</button><button id="addTopologyNode" class="quiet-button" hidden>添加设备</button><button id="saveTopology" class="quiet-button" hidden>保存拓扑</button><button id="cancelTopology" class="quiet-button" hidden>取消修改</button><span id="topologyMessage" class="small" role="status"></span>';
-  $("graphPanel").prepend(controls);
+    '<button id="editTopology" aria-label="编辑拓扑">维护</button><button id="addTopologyNode" hidden>加设备</button><button id="saveTopology" hidden>保存位置 / 结构</button><button id="cancelTopology" hidden>放弃修改</button><span id="topologyMessage" role="status"></span>';
+  tools.append(controls);
+  $("graphPanel").querySelector(".graph-footer").innerHTML =
+    '<span class="legend-direction"><b>箭头指向接收端</b><span>箭头数值＝该方向平均流量</span><span>灰字＝速率 / 线路特征</span><span>拖动节点可调整位置</span></span><span id="topologyMode"></span><span id="graphStatus" role="status"></span>';
   const dialog = document.createElement("dialog");
-  dialog.className = "topology-save-dialog";
   dialog.id = "topologySaveDialog";
+  dialog.className = "topology-save-dialog";
+  dialog.setAttribute("aria-labelledby", "topologySaveTitle");
   dialog.innerHTML =
-    '<form method="dialog"><h2>保存现场拓扑</h2><p class="small">保存结构和布局。自动采集只更新状态，离线或未发现设备仍会保留。每次保存保留上一版。</p><label>维护密钥<input type="password" id="topologyKey" autocomplete="off" required></label><label class="check"><input id="topologyConfirmed" type="checkbox">已按现场核对，设为固定拓扑</label><p class="small">维护密钥位于服务器 relations/site/topology-edit.key；不会保存在浏览器。</p><p id="topologySaveError" role="alert"></p><div class="page-actions"><button value="cancel">取消</button><button type="button" id="confirmTopologySave" class="primary">保存</button></div></form>';
+    '<form method="dialog"><h2 id="topologySaveTitle">保存拓扑位置与结构</h2><p class="small">当前位置按视图保存。设备离线仍保留节点，采集只更新状态与流量；每次保存保留上一版。</p><label>维护密钥<input type="password" id="topologyKey" autocomplete="off" required></label><label class="check"><input id="topologyConfirmed" type="checkbox">已按现场核对连接结构</label><p class="small">密钥位于服务器 relations/site/topology-edit.key，不会保存在浏览器。</p><p id="topologySaveError" role="alert"></p><div class="page-actions"><button type="button" id="cancelSave">取消</button><button type="button" id="confirmTopologySave" class="primary">保存</button></div></form>';
   document.body.append(dialog);
-  function clone(v) {
-    return JSON.parse(JSON.stringify(v));
+  function sourceName(n) {
+    return (
+      n?.sourceName ||
+      (data.relations?.nodes || []).find((x) => x.id === n?.id)?.name ||
+      n?.name ||
+      ""
+    );
   }
   function draft() {
     const nodes = (data.relations?.nodes || [])
-        .filter((n) => n.category === "基础设备")
-        .map((n) => ({
-          id: n.id,
-          name: n.name.startsWith("convergence_")
-            ? ((data.current?.devices || []).find((d) => d.n === n.name)
-                ?.area || n.name.replace("convergence_", "")) + "汇聚"
-            : n.name,
-          sourceName: n.name,
-          address: n.address,
-          role: n.role,
-          tier: n.tier,
-          area:
-            (data.current?.devices || []).find((d) => d.n === n.name)?.area ||
-            "",
-          note: "",
-        })),
-      ids = new Set(nodes.map((n) => n.id));
-    const edges = (data.relations?.edges || [])
-      .filter((x) => x.kind === "lldp" && ids.has(x.a) && ids.has(x.b))
-      .map((x, i) => ({
-        id: "discovered-" + i,
-        a: x.a,
-        b: x.b,
-        aPort: x.aPort,
-        bPort: x.bPort,
-        confidence: x.confidence,
+      .filter((n) => n.category === "基础设备")
+      .map((n) => ({
+        id: n.id,
+        name: n.name.startsWith("convergence_")
+          ? ((data.current?.devices || []).find((d) => d.n === n.name)?.area ||
+              n.name.replace("convergence_", "")) + "汇聚"
+          : n.name,
+        sourceName: n.name,
+        address: n.address || "",
+        role: n.role || "",
+        tier: n.tier,
+        area:
+          (data.current?.devices || []).find((d) => d.n === n.name)?.area || "",
+        note: "",
       }));
-    return { schema: 1, version: 0, confirmed: false, nodes, edges };
-  }
-  function nodeName(n) {
-    return (
-      n.sourceName ||
-      (data.relations?.nodes || []).find((x) => x.id === n.id)?.name ||
-      n.name
-    );
-  }
-  function state(n) {
-    const d = (data.current?.devices || []).find((d) => d.n === nodeName(n));
-    if (!data.current || !M.fresh(data.current.ts))
-      return { label: "状态待更新", color: "#94a3b4" };
-    if (!d) return { label: "未采样 · 结构保留", color: "#94a3b4" };
+    const ids = new Set(nodes.map((n) => n.id));
     return {
-      label: d.on === 1 ? "在线" : d.on === 0 ? "不可达" : "状态未知",
-      color: d.on === 1 ? "#20a078" : d.on === 0 ? "#d85555" : "#94a3b4",
+      schema: 1,
+      version: 0,
+      confirmed: false,
+      nodes,
+      edges: (data.relations?.edges || [])
+        .filter((x) => x.kind === "lldp" && ids.has(x.a) && ids.has(x.b))
+        .map((x, i) => ({
+          id: "observed-" + i,
+          a: x.a,
+          b: x.b,
+          aPort: x.aPort,
+          bPort: x.bPort,
+          confidence: x.confidence,
+        })),
+      layouts: {},
     };
   }
-  function port(edge) {
-    const n = model.nodes.find((n) => n.id === edge.a),
-      d = data.telemetry?.devices?.find((d) => d.name === nodeName(n || {})),
-      p = M.findInterface(d?.interfaces?.rows || [], edge.aPort);
-    if (!d || !M.fresh(d.seenAt, 20)) return { reason: "采样未取得或已过期" };
-    return p ? { ...p, at: d.seenAt } : { reason: "此端口未取得流量字段" };
+  function state(n) {
+    const b = (data.current?.devices || []).find((d) => d.n === sourceName(n));
+    if (!data.current || !M.fresh(data.current.ts) || !b)
+      return { label: "状态待核", color: "#8c9db0", code: "unknown" };
+    return b.on === 1
+      ? { label: "在线", color: "#54ce8b", code: "up" }
+      : b.on === 0
+        ? { label: "不可达", color: "#f37d79", code: "down" }
+        : { label: "状态待核", color: "#8c9db0", code: "unknown" };
   }
-  function evidence(edge) {
-    const r = (data.relations?.edges || []).find(
-      (x) =>
-        x.kind === "lldp" &&
-        ((x.a === edge.a &&
-          x.b === edge.b &&
-          x.aPort === edge.aPort &&
-          x.bPort === edge.bPort) ||
-          (x.a === edge.b &&
-            x.b === edge.a &&
-            x.aPort === edge.bPort &&
-            x.bPort === edge.aPort)),
-    );
-    return r &&
-      r.current &&
-      ["completed", "partial"].includes(data.relations?.attempt?.status) &&
-      M.fresh(data.relations.finishedAt, 65)
-      ? { label: r.confidence, at: r.seenAt, live: true }
-      : {
-          label: model.confirmed
-            ? "现场固定 · 本轮未互证"
-            : "发现留存 · 本轮未互证",
-          at: r?.seenAt,
-          live: false,
-        };
+  function layoutKey() {
+    return focus ? "focus:" + focus : $("graphScope").value || "backbone";
   }
-  function layout(nodes) {
-    const controllers = nodes.filter((n) => /控制器/.test(n.role || ""));
-    const lanes = new Map(),
-      positions = {};
-    for (const node of nodes.filter((n) => !controllers.includes(n))) {
-      const rank = Number.isInteger(node.tier)
-        ? Math.max(0, Math.min(4, node.tier))
-        : 3;
-      if (!lanes.has(rank)) lanes.set(rank, []);
-      lanes.get(rank).push(node);
+  function defaultPositions(nodes) {
+    const result = {},
+      controllers = nodes.filter((n) => /控制器/.test(n.role || "")),
+      others = nodes.filter((n) => !controllers.includes(n)),
+      lanes = new Map();
+    for (const n of others) {
+      const tier = Number.isInteger(n.tier) ? Math.min(4, n.tier) : 3;
+      if (!lanes.has(tier)) lanes.set(tier, []);
+      lanes.get(tier).push(n);
     }
-    let y = 70;
-    for (const rank of [...lanes.keys()].sort()) {
-      const members = lanes
-        .get(rank)
-        .sort((a, b) => a.name.localeCompare(b.name, "zh", { numeric: true }));
-      const cols = Math.min(nodes.length <= 12 ? 6 : 4, members.length);
-      members.forEach(
+    let y = 65;
+    for (const tier of [...lanes.keys()].sort()) {
+      const list = lanes
+          .get(tier)
+          .sort((a, b) =>
+            a.name.localeCompare(b.name, "zh-CN", { numeric: true }),
+          ),
+        cols = Math.min(nodes.length <= 12 ? 6 : 5, list.length);
+      list.forEach(
         (n, i) =>
-          (positions[n.id] = {
-            x: 80 + (i % cols) * 155 + (6 - cols) * 77.5,
-            y: y + Math.floor(i / cols) * 100,
+          (result[n.id] = {
+            x: 70 + (i % cols) * 148 + (6 - cols) * 74,
+            y: y + Math.floor(i / cols) * 140,
           }),
       );
-      y += Math.ceil(members.length / cols) * 100 + 90;
+      y += Math.ceil(list.length / cols) * 140 + 65;
     }
-    controllers.forEach(
-      (n, i) =>
-        (positions[n.id] = {
-          x: controllers.length === 1 ? 855 : i % 2 === 0 ? 80 : 855,
-          y: 70 + Math.floor(i / 2) * 100,
-        }),
-    );
-    return positions;
+    controllers.forEach((n, i) => (result[n.id] = { x: 920, y: 55 + i * 125 }));
+    return result;
   }
-  function detailVisible(open) {
-    const layout = $("networkGraph").parentElement,
-      changed = layout.classList.contains("has-selection") !== open;
-    layout.classList.toggle("has-selection", open);
-    if (changed)
-      requestAnimationFrame(() => {
-        if (cy) {
-          cy.resize();
-          cy.fit(undefined, 35);
-        }
-      });
-  }
-  $("graphDetail").addEventListener("click", (event) => {
-    if (event.target.closest("[data-close-detail]")) {
-      selected = null;
-      detailVisible(false);
-      cy?.elements().removeClass("dimmed");
-    }
-  });
-  function selection() {
-    let ns = model.nodes,
+  function visible() {
+    let nodes = model.nodes,
       scope = $("graphScope").value;
     if (focus) {
-      const keep = new Set([focus]),
+      const ids = new Set([focus]),
         queue = [focus];
-      for (const edge of model.edges) {
-        const peer =
-          edge.a === focus ? edge.b : edge.b === focus ? edge.a : null;
-        if (peer && !keep.has(peer)) {
-          keep.add(peer);
+      for (const e of model.edges) {
+        const peer = e.a === focus ? e.b : e.b === focus ? e.a : null;
+        if (peer && !ids.has(peer)) {
+          ids.add(peer);
           queue.push(peer);
         }
       }
       while (queue.length) {
-        const at = queue.shift(),
-          n = model.nodes.find((x) => x.id === at);
-        for (const edge of model.edges) {
-          const p = edge.a === at ? edge.b : edge.b === at ? edge.a : null,
-            other = model.nodes.find((x) => x.id === p);
-          if (other && !keep.has(p) && (other.tier ?? 10) < (n?.tier ?? 10)) {
-            keep.add(p);
-            queue.push(p);
+        const id = queue.shift(),
+          at = model.nodes.find((n) => n.id === id);
+        for (const e of model.edges) {
+          const peer = e.a === id ? e.b : e.b === id ? e.a : null,
+            n = model.nodes.find((n) => n.id === peer);
+          if (n && !ids.has(peer) && (n.tier ?? 9) < (at?.tier ?? 9)) {
+            ids.add(peer);
+            queue.push(peer);
           }
         }
       }
-      ns = ns.filter((n) => keep.has(n.id));
+      nodes = nodes.filter((n) => ids.has(n.id));
     } else if (scope === "backbone")
-      ns = ns.filter((n) => n.tier <= 1 || /控制器/.test(n.role));
-    else if (scope.startsWith("area:")) {
-      const keep = new Set(
-        ns.filter((n) => n.area === scope.slice(5)).map((n) => n.id),
+      nodes = nodes.filter(
+        (n) =>
+          (Number.isInteger(n.tier) && n.tier <= 1) ||
+          /控制器/.test(n.role || ""),
       );
-      for (let i = 0; i < 5; i++)
-        for (const edge of model.edges) {
-          const a = model.nodes.find((n) => n.id === edge.a),
-            b = model.nodes.find((n) => n.id === edge.b);
-          if (keep.has(edge.a) && b && (b.tier ?? 10) < (a?.tier ?? 10))
-            keep.add(edge.b);
-          if (keep.has(edge.b) && a && (a.tier ?? 10) < (b?.tier ?? 10))
-            keep.add(edge.a);
+    else if (scope.startsWith("area:")) {
+      const ids = new Set(
+        nodes.filter((n) => n.area === scope.slice(5)).map((n) => n.id),
+      );
+      for (let i = 0; i < 6; i++)
+        for (const e of model.edges) {
+          const a = model.nodes.find((n) => n.id === e.a),
+            b = model.nodes.find((n) => n.id === e.b);
+          if (ids.has(e.a) && b && (b.tier ?? 9) < (a?.tier ?? 9)) ids.add(e.b);
+          if (ids.has(e.b) && a && (a.tier ?? 9) < (b?.tier ?? 9)) ids.add(e.a);
         }
-      ns = ns.filter((n) => keep.has(n.id));
+      nodes = nodes.filter((n) => ids.has(n.id));
     }
-    const ids = new Set(ns.map((n) => n.id));
+    const ids = new Set(nodes.map((n) => n.id));
     return {
-      nodes: ns,
-      edges: model.edges.filter((x) => ids.has(x.a) && ids.has(x.b)),
+      nodes,
+      edges: model.edges.filter((e) => ids.has(e.a) && ids.has(e.b)),
     };
   }
-  function style() {
-    const dark = document.documentElement.dataset.theme === "dark";
+  function message(text) {
+    $("topologyMessage").textContent = text;
+    $("topologyMessage").classList.toggle("dirty-layout", dirty);
+  }
+  function startEdit() {
+    editing = true;
+    $("editTopology").hidden = true;
+    for (const id of ["addTopologyNode", "saveTopology", "cancelTopology"])
+      $(id).hidden = false;
+  }
+  function changed(text, structure = false) {
+    startEdit();
+    dirty = true;
+    if (structure) model.confirmed = false;
+    message(text || "位置已调整，点击保存。");
+  }
+  function detail(open) {
+    $("networkGraph").parentElement.classList.toggle("has-selection", open);
+    if (!open) {
+      selected = null;
+      detailToken++;
+    }
+  }
+  function evidence(g) {
+    const fresh =
+      ["completed", "partial"].includes(data.relations?.attempt?.status) &&
+      M.fresh(data.relations?.finishedAt, 65);
+    const observed = g.members.map((m) =>
+      (data.relations?.edges || []).find(
+        (e) =>
+          e.kind === "lldp" &&
+          ((e.a === m.edge.a &&
+            e.b === m.edge.b &&
+            e.aPort === m.edge.aPort &&
+            e.bPort === m.edge.bPort) ||
+            (e.a === m.edge.b &&
+              e.b === m.edge.a &&
+              e.aPort === m.edge.bPort &&
+              e.bPort === m.edge.aPort)),
+      ),
+    );
+    return observed.every((e) => e?.current) && fresh
+      ? {
+          text: observed.every((e) => e.confidence === "双方端口互证")
+            ? "双端端口互证"
+            : "单端邻居通告",
+          at: observed
+            .map((e) => e.seenAt)
+            .sort()
+            .at(-1),
+          live: true,
+        }
+      : {
+          text: model.confirmed ? "现场固定关系" : "发现草案 · 待现场确认",
+          at: observed
+            .map((e) => e?.seenAt)
+            .filter(Boolean)
+            .sort()
+            .at(-1),
+          live: false,
+        };
+  }
+  function styles() {
+    const dark = document.documentElement.dataset.theme === "dark",
+      text = dark ? "#e7eef5" : "#243342",
+      labelBg = dark ? "#0b1018" : "#ffffff";
     return [
       {
         selector: "node",
         style: {
-          label: "data(label)",
           shape: "round-rectangle",
-          width: 140,
-          height: 55,
-          "background-color": dark ? "#223546" : "#ffffff",
-          "border-width": 2,
+          width: 46,
+          height: 46,
+          "background-opacity": 0,
+          "background-image": "data(icon)",
+          "background-fit": "contain",
+          "background-image-containment": "inside",
+          "border-width": 1.5,
           "border-color": "data(color)",
-          color: dark ? "#e5eef6" : "#233a4a",
-          "font-family": "Microsoft YaHei, sans-serif",
-          "font-size": 14,
-          "font-weight": 500,
-          "text-wrap": "wrap",
-          "text-max-width": 135,
-          "text-valign": "center",
+          "border-opacity": 0.9,
+          label: "data(label)",
+          "text-valign": "bottom",
           "text-halign": "center",
-          "text-outline-width": 0,
+          "text-margin-y": 6,
+          "font-family": "Microsoft YaHei, Segoe UI, sans-serif",
+          "font-size": 13,
+          "font-weight": 500,
+          color: text,
+          "text-wrap": "wrap",
+          "text-max-width": 125,
+          "text-outline-color": labelBg,
+          "text-outline-width": 2,
+          "min-zoomed-font-size": 9,
         },
       },
       {
         selector: "edge",
         style: {
-          width: 2,
+          width: 2.1,
           "curve-style": "bezier",
-          "line-color": dark ? "#5d8594" : "#98b7be",
-          "target-arrow-shape": "none",
-          label: "data(label)",
-          "font-size": 12,
-          color: dark ? "#d5e9ed" : "#34515b",
-          "text-background-color": dark ? "#17212c" : "#ffffff",
+          "control-point-step-size": 24,
+          "line-color": "data(color)",
+          "target-arrow-color": "data(color)",
+          "target-arrow-shape": "triangle",
+          "arrow-scale": 1.25,
+          label: "",
+          "font-size": 11.5,
+          "font-family": "Segoe UI, Microsoft YaHei, sans-serif",
+          color: text,
+          "text-rotation": "none",
+          "text-background-color": labelBg,
           "text-background-opacity": 0.9,
-          "text-background-padding": "2px",
-          "text-rotation": "autorotate",
+          "text-background-padding": 2,
+          "text-border-width": 0,
+          "min-zoomed-font-size": 9,
         },
       },
       {
-        selector: "edge.uncertain",
-        style: { "line-style": "dashed", "line-color": "#aab6c0" },
-      },
-      {
-        selector: ":selected",
+        selector: ".forward",
         style: {
-          "border-color": "#087e8b",
-          "border-width": 4,
-          "line-color": "#087e8b",
-          width: 4,
+          color: dark ? "#8cc5ff" : "#1767ad",
+          "target-label": "data(label)",
+          "target-text-offset": "data(outOffset)",
+          "target-text-rotation": "none",
         },
       },
-      { selector: ".dimmed", style: { opacity: 0.2 } },
+      {
+        selector: ".reverse",
+        style: {
+          color: dark ? "#85dfb6" : "#18754f",
+          "source-label": "data(label)",
+          "source-text-offset": "data(inOffset)",
+          "source-text-rotation": "none",
+        },
+      },
+      {
+        selector: ".spec",
+        style: {
+          width: 1,
+          "line-opacity": 0,
+          "target-arrow-shape": "none",
+          "target-label": "data(spec)",
+          "target-text-offset": "data(specOffset)",
+          "target-text-rotation": "none",
+          "font-size": 10.5,
+          color: dark ? "#adbcc9" : "#536675",
+          events: "no",
+        },
+      },
+      {
+        selector: ".forward.horizontal",
+        style: {
+          label: "data(label)",
+          "target-label": "",
+          "text-margin-y": -18,
+        },
+      },
+      {
+        selector: ".reverse.horizontal",
+        style: {
+          label: "data(label)",
+          "source-label": "",
+          "text-margin-y": 18,
+        },
+      },
+      {
+        selector: ".spec.horizontal",
+        style: { label: "data(spec)", "target-label": "", "text-margin-y": 0 },
+      },
+      {
+        selector: ".missing",
+        style: {
+          "line-style": "dashed",
+          "line-color": "#677788",
+          "target-arrow-color": "#677788",
+          color: "#93a1b0",
+        },
+      },
+      {
+        selector: ".down",
+        style: {
+          "line-style": "dashed",
+          "line-color": "#e57f7d",
+          "target-arrow-shape": "none",
+        },
+      },
+      {
+        selector: "node:selected",
+        style: { "border-width": 3, "border-color": "#f2cf7b" },
+      },
+      { selector: "edge:selected", style: { width: 3.5 } },
+      { selector: ".dimmed", style: { opacity: 0.16 } },
+      {
+        selector: ".labels-off",
+        style: { label: "", "target-label": "", "source-label": "" },
+      },
     ];
   }
-  function draw(fit = true) {
-    if (!model || !window.cytoscape) return;
-    const v = selection(),
-      positions = layout(v.nodes);
-    visibleEdges = v.edges;
-    const elements = [
-      ...v.nodes.map((n) => ({
+  function fit() {
+    if (!cy) return;
+    sizeCanvas();
+    cy.resize();
+    cy.fit(undefined, 34);
+    if (cy.zoom() > 1.25) {
+      cy.zoom(1.25);
+      cy.center();
+    }
+  }
+  function sizeCanvas() {
+    const canvas = $("networkGraph");
+    if (!canvas.offsetWidth) return false;
+    const panel = $("graphPanel");
+    const footer = panel.querySelector(".graph-footer").offsetHeight;
+    const summary = panel.querySelector(".graph-table summary").offsetHeight;
+    const top = canvas.getBoundingClientRect().top + window.scrollY;
+    canvas.style.height = Math.max(320, window.innerHeight - top - footer - summary - 56) + "px";
+    return true;
+  }
+  function draw(doFit = false) {
+    if (!model || !window.cytoscape || dragging) return;
+    if (!sizeCanvas()) return;
+    const v = visible(),
+      defaults = defaultPositions(v.nodes),
+      saved = model.layouts?.[layoutKey()] || {},
+      positions = {};
+    for (const n of v.nodes)
+      positions[n.id] =
+        saved[n.id] ||
+        (Number.isFinite(n.x) && Number.isFinite(n.y)
+          ? { x: n.x, y: n.y }
+          : defaults[n.id]);
+    allGroups = T.groups(model.nodes, model.edges, data.telemetry, {
+      split: $("graphMembers").checked,
+    });
+    const allowed = new Set(v.nodes.map((n) => n.id));
+    shownGroups = allGroups.filter((g) => allowed.has(g.a) && allowed.has(g.b));
+    const elements = v.nodes.map((n) => {
+      const st = state(n),
+        connected = model.edges.some((e) => e.a === n.id || e.b === n.id);
+      return {
+        group: "nodes",
         data: {
           id: n.id,
-          label: n.name + "\n" + state(n).label,
-          color: state(n).color,
+          label:
+            n.name +
+            (st.code !== "up"
+              ? "\n" + st.label
+              : !connected
+                ? "\n连线待确认"
+                : ""),
+          color: st.color,
+          icon: "vendor/cisco/" + T.kind(n) + ".png",
         },
-        position:
-          Number.isFinite(n.x) && Number.isFinite(n.y)
-            ? { x: n.x, y: n.y }
-            : positions[n.id],
-      })),
-      ...v.edges.map((x) => {
-        const p = port(x),
-          ev = evidence(x);
-        return {
-          data: {
-            id: x.id,
-            source: x.a,
-            target: x.b,
-            label:
-              Number.isFinite(p.rxBps) && Number.isFinite(p.txBps)
-                ? "RX " + rate(p.rxBps) + " / TX " + rate(p.txBps)
-                : "未采集",
-          },
-          classes: ev.live && ev.label === "双方端口互证" ? "" : "uncertain",
-        };
-      }),
-    ];
+        position: positions[n.id],
+      };
+    });
+    for (const g of shownGroups) {
+      const a = positions[g.a],
+        b = positions[g.b],
+        distance = Math.hypot(b.x - a.x, b.y - a.y),
+        horizontal = Math.abs(b.x - a.x) > 2 * Math.abs(b.y - a.y),
+        base = {
+          groupId: g.id,
+          outOffset: Math.min(112, distance * 0.48),
+          inOffset: Math.min(72, distance * 0.3),
+          specOffset: Math.min(34, distance * 0.14),
+        },
+        classes =
+          (horizontal ? " horizontal" : "") +
+          (g.status === "down" ? " down" : "");
+      elements.push({
+        group: "edges",
+        data: {
+          ...base,
+          id: "f:" + g.id,
+          source: g.a,
+          target: g.b,
+          label: g.forwardLabel,
+          color: "#73b9ff",
+        },
+        classes: "forward" + classes + (g.forward === null ? " missing" : ""),
+      });
+      elements.push({
+        group: "edges",
+        data: {
+          ...base,
+          id: "s:" + g.id,
+          source: g.a,
+          target: g.b,
+          spec:
+            g.spec +
+            (g.status === "partial"
+              ? " · " + g.up + "/" + g.count + " UP"
+              : ""),
+          color: "#76889b",
+        },
+        classes: "spec" + classes,
+      });
+      elements.push({
+        group: "edges",
+        data: {
+          ...base,
+          id: "r:" + g.id,
+          source: g.b,
+          target: g.a,
+          label: g.reverseLabel,
+          color: "#70d7aa",
+        },
+        classes: "reverse" + classes + (g.reverse === null ? " missing" : ""),
+      });
+    }
     if (!cy) {
       cy = cytoscape({
         container: $("networkGraph"),
         elements,
-        style: style(),
-        layout: { name: "preset" },
-        minZoom: 0.2,
-        maxZoom: 2.4,
+        style: styles(),
+        layout: { name: "preset", fit: false },
+        minZoom: 0.25,
+        maxZoom: 2.5,
+        selectionType: "single",
       });
       cy.on("tap", "node", (evt) => {
         selected = { kind: "node", id: evt.target.id() };
@@ -339,131 +523,180 @@
         cy.elements().not(evt.target.closedNeighborhood()).addClass("dimmed");
       });
       cy.on("tap", "edge", (evt) => {
-        selected = { kind: "edge", id: evt.target.id() };
-        showEdge(selected.id);
+        selected = { kind: "link", id: evt.target.data("groupId") };
+        showLink(selected.id);
+        cy.elements().removeClass("dimmed");
+        cy.edges()
+          .filter((edge) => edge.data("groupId") !== selected.id)
+          .addClass("dimmed");
       });
       cy.on("tap", (evt) => {
         if (evt.target === cy) {
           cy.elements().removeClass("dimmed");
-          selected = null;
-          detailVisible(false);
+          detail(false);
         }
+      });
+      cy.on("grab", "node", () => {
+        dragging = true;
       });
       cy.on("dragfree", "node", (evt) => {
-        if (editing) {
-          const n = model.nodes.find((n) => n.id === evt.target.id());
-          Object.assign(n, evt.target.position());
-          dirty = true;
-          message("布局已修改，尚未保存。");
-        }
+        dragging = false;
+        model.layouts = model.layouts || {};
+        const key = layoutKey();
+        model.layouts[key] = model.layouts[key] || {};
+        model.layouts[key][evt.target.id()] = { ...evt.target.position() };
+        changed("位置已调整，尚未保存。");
+        draw(false);
       });
     } else {
-      const z = cy.zoom(),
-        p = cy.pan();
-      cy.elements().remove();
-      cy.add(elements);
-      cy.style(style());
-      cy.layout({ name: "preset", fit: false }).run();
-      if (!fit) {
-        cy.zoom(z);
-        cy.pan(p);
-      }
+      const ids = new Set(elements.map((x) => x.data.id));
+      cy.batch(() => {
+        cy.elements()
+          .filter((x) => !ids.has(x.id()))
+          .remove();
+        for (const item of elements) {
+          const existing = cy.getElementById(item.data.id);
+          if (existing.length) {
+            existing.data(item.data);
+            existing.classes(item.classes || "");
+            if (item.position) existing.position(item.position);
+          } else cy.add(item);
+        }
+        cy.style(styles());
+      });
     }
     cy.nodes().grabify();
-    if (fit) cy.fit(undefined, 35);
+    if (!$("graphValues").checked)
+      cy.edges().not(".spec").addClass("labels-off");
+    else cy.edges().removeClass("labels-off");
+    if (doFit) requestAnimationFrame(fit);
     renderLinks();
+    const physical = shownGroups.reduce((n, g) => n + g.count, 0);
     $("graphStatus").textContent =
-      `${v.nodes.length} 个节点 · ${v.edges.length} 条结构连线 · 关系观测 ${date(data.relations?.finishedAt)}`;
-    if (
-      selected?.kind === "node" &&
-      model.nodes.some((n) => n.id === selected.id)
-    )
-      showNode(selected.id);
-    else if (selected?.kind === "edge") showEdge(selected.id);
+      v.nodes.length +
+      " 个设备 · " +
+      shownGroups.length +
+      " 组 / " +
+      physical +
+      " 条链路";
+    $("topologyMode").textContent =
+      (model.confirmed ? "现场固定" : "发现草案 · 未现场确认") +
+      " v" +
+      (model.version || 0);
+    if (!editing && selected?.kind === "node") showNode(selected.id);
+    else if (!editing && selected?.kind === "link") showLink(selected.id);
+  }
+  function closeButton() {
+    return '<button class="quiet-button close-graph-detail" data-close-detail aria-label="关闭拓扑明细">收起</button>';
+  }
+  function renderLinks() {
+    $("graphLinks").innerHTML =
+      shownGroups
+        .map(
+          (g) =>
+            `<tr><td><button class="link-button" data-node="${esc(g.a)}">${esc(g.aNode.name)}</button><small>${g.members.map((m) => esc(m.edge.aPort)).join("<br>")}</small></td><td><button class="link-button" data-node="${esc(g.b)}">${esc(g.bNode.name)}</button><small>${g.members.map((m) => esc(m.edge.bPort)).join("<br>")}</small></td><td><button class="link-button" data-link="${esc(g.id)}">${esc(g.aNode.name)} → ${esc(g.bNode.name)}：${T.flow(g.forward)}</button><br><span>${esc(g.bNode.name)} → ${esc(g.aNode.name)}：${T.flow(g.reverse)}</span><small>${esc(g.spec)}</small></td><td>${esc(evidence(g).text)}</td></tr>`,
+        )
+        .join("") || '<tr><td colspan="4">此范围没有已保存的连线。</td></tr>';
   }
   function showNode(id) {
-    detailVisible(true);
     const n = model.nodes.find((n) => n.id === id);
     if (!n) return;
-    const connected = model.edges.filter((x) => x.a === id || x.b === id);
+    detail(true);
+    const st = state(n),
+      links = allGroups.filter((g) => g.a === id || g.b === id);
     $("graphDetail").innerHTML =
-      `<button class="quiet-button close-graph-detail" data-close-detail aria-label="关闭拓扑明细">收起</button><h3>${e(n.name)}</h3><span class="badge">${state(n).label}</span><dl><dt>管理地址</dt><dd>${e(n.address || "未登记")}</dd><dt>区域 / 角色</dt><dd>${e(n.area || "未登记")} · ${e(n.role || "未登记")}</dd><dt>结构备注</dt><dd>${e(n.note || "无")}</dd></dl><a href="other-devices.html?device=${encodeURIComponent(id)}">查看连接与基础信息 →</a><h3 style="margin-top:18px">${connected.length} 条结构连线</h3>${connected.map((x) => `<button class="link-button" data-edge="${e(x.id)}">${e(x.a === id ? x.aPort : x.bPort)} → ${e(model.nodes.find((n) => n.id === (x.a === id ? x.b : x.a))?.name || "未知")}</button>`).join("")}${editing ? nodeEditor(n) : ""}`;
-    bindDetail();
+      closeButton() +
+      `<h3>${esc(n.name)}</h3><span class="badge ${st.code === "up" ? "good" : st.code === "down" ? "danger" : "warning"}">${st.label}</span><dl><dt>管理地址</dt><dd class="mono">${esc(n.address || "未登记")}</dd><dt>区域 / 角色</dt><dd>${esc(n.area || "未登记")} · ${esc(n.role || "未登记")}</dd><dt>备注</dt><dd>${esc(n.note || "无")}</dd></dl><a href="other-devices.html?device=${encodeURIComponent(n.id)}">基础信息与终端位置 →</a><h3 style="margin-top:12px">相邻链路</h3>${links.map((g) => `<button class="link-button" data-link="${esc(g.id)}">${esc(g.a === id ? g.bNode.name : g.aNode.name)} · ${esc(g.spec)}</button>`).join("") || "<p>已登记节点保留，当前没有确认的连线。</p>"}${editing ? nodeEditor(n) : ""}`;
+    bindEditors();
   }
-  function showEdge(id) {
-    detailVisible(true);
-    const x = model.edges.find((x) => x.id === id);
-    if (!x) return;
-    const a = model.nodes.find((n) => n.id === x.a),
-      b = model.nodes.find((n) => n.id === x.b),
-      p = port(x),
-      ev = evidence(x);
+  function sourceSummary(g) {
+    if (!g.observers.length) return "没有同一观察端的完整流量样本";
+    const first = g.observers[0];
+    return (
+      first.node.name +
+      " · " +
+      g.observers.map((o) => o.portName).join("、") +
+      " · " +
+      date(first.at)
+    );
+  }
+  function showLink(id) {
+    const g = allGroups.find((g) => g.id === id);
+    if (!g) return;
+    detail(true);
+    const ev = evidence(g);
     $("graphDetail").innerHTML =
-      `<button class="quiet-button close-graph-detail" data-close-detail aria-label="关闭拓扑明细">收起</button><h3>链路明细</h3><dl><dt>观察端</dt><dd>${e(a?.name)}<br>${e(x.aPort || "端口未登记")}</dd><dt>另一端</dt><dd>${e(b?.name)}<br>${e(x.bPort || "端口未登记")}</dd><dt>观察端 RX / TX</dt><dd>${rate(p.rxBps)} / ${rate(p.txBps)}</dd><dt>接口带宽</dt><dd>${Number.isFinite(p.speedMbps) ? p.speedMbps + " Mbps" : "未取得"}</dd><dt>接口利用率（双向较高值）</dt><dd>${Number.isFinite(p.utilization) ? p.utilization + "%" : "未取得"}</dd><dt>本区间新增入错 / 出错</dt><dd>${p.deltaInErrors ?? "—"} / ${p.deltaOutErrors ?? "—"}</dd><dt>流量采样</dt><dd>${date(p.at)} · ${e(p.reason || p.rateReason || "有效差值")}</dd><dt>最近 24 小时流量</dt><dd><div style="height:160px"><canvas id="linkTrafficChart" aria-label="链路历史收发速率" role="img"></canvas></div><span id="linkHistoryMessage" class="small">读取历史…</span></dd><dt>关系证据</dt><dd>${e(ev.label)}<br>${date(ev.at)}</dd></dl>${editing ? `<label>观察端口<input id="edgePortA" value="${e(x.aPort)}"></label><label>另一端口<input id="edgePortB" value="${e(x.bPort)}"></label><label>备注<input id="edgeNote" value="${e(x.note)}"></label><button id="applyEdge">应用修改</button><button id="removeEdge">从草案移除此连线</button>` : ""}`;
-    void linkHistory(x, a);
-    if (editing) {
-      $("applyEdge").onclick = () => {
-        x.aPort = $("edgePortA").value.trim();
-        x.bPort = $("edgePortB").value.trim();
-        x.note = $("edgeNote").value.trim();
-        dirty = true;
-        draw(false);
-      };
-      $("removeEdge").onclick = () => {
-        model.edges = model.edges.filter((y) => y.id !== id);
-        dirty = true;
-        selected = null;
-        $("graphDetail").innerHTML =
-          "<p>已从当前草案移除。取消修改可恢复；保存后仍保留历史版本。</p>";
-        draw(false);
-      };
-    }
+      closeButton() +
+      `<h3>${esc(g.aNode.name)} ↔ ${esc(g.bNode.name)}</h3><p class="line-spec">${esc(g.spec)}${g.status === "partial" ? " · 部分成员断开" : g.status === "down" ? " · 接口报告断开" : ""}</p><div class="flow-readout"><span>${esc(g.aNode.name)} <span class="arrow">→</span> ${esc(g.bNode.name)}</span><strong>${T.flow(g.forward)}</strong></div><div class="flow-readout"><span>${esc(g.bNode.name)} <span class="arrow">→</span> ${esc(g.aNode.name)}</span><strong>${T.flow(g.reverse)}</strong></div><dl><dt>采样设备 / 端口 / 时间</dt><dd>${esc(sourceSummary(g))}</dd><dt>利用率（较高方向）</dt><dd>${Number.isFinite(g.utilization) ? g.utilization.toFixed(2) + "%" : "带宽或流量样本缺失"}</dd><dt>结构依据</dt><dd>${esc(ev.text)} · ${date(ev.at)}</dd><dt>说明</dt><dd>${g.count > 1 ? "两向分别汇总同一观察端的独立成员接口；没有把链路两端重复相加。" : "箭头指向接收端，数值为采样区间平均速率。"}</dd></dl><h3>成员与线路特征</h3>${g.members.map((m) => `<div class="link-member"><b>${esc(m.edge.aPort || "端口未登记")} ↔ ${esc(m.edge.bPort || "端口未登记")}</b><small>${esc(T.media[m.raw.medium] || "介质待确认")} · ${esc(m.raw.feature || m.raw.note || "无附加特征")}</small><button class="link-button" data-trend-group="${esc(g.id)}" data-trend-edge="${esc(m.raw.id)}">查看此接口历史</button>${editing ? ` <button class="link-button" data-edit-edge="${esc(m.raw.id)}">修改端口 / 特征</button>` : ""}</div>`).join("")}<div id="linkTrend"></div>`;
   }
-
-  async function linkHistory(edge, node) {
+  async function historyPlot(groupId, edgeId) {
+    const token = ++detailToken,
+      g = allGroups.find((x) => x.id === groupId),
+      m = g?.members.find((x) => x.raw.id === edgeId);
+    if (!m) return;
+    const observer = m.A.valid ? m.A : m.B.valid ? m.B : m.A.port ? m.A : m.B;
+    const side = observer === m.A ? "A" : "B";
+    $("linkTrend").innerHTML =
+      '<h3 style="margin-top:10px">' +
+      esc(observer.node.name) +
+      " · " +
+      esc(observer.portName) +
+      '</h3><div style="height:170px"><canvas id="linkTrafficChart" aria-label="接口两个方向的历史流量" role="img"></canvas></div><p id="linkHistoryMessage" class="small">读取最近 24 小时历史…</p>';
     try {
-      const r = await fetch(
+      const response = await fetch(
         "api/series?device=" +
-          encodeURIComponent(nodeName(node)) +
+          encodeURIComponent(observer.sourceName) +
           "&port=" +
-          encodeURIComponent(edge.aPort) +
+          encodeURIComponent(observer.portName) +
           "&hours=24",
       );
-      if (!r.ok) throw Error();
-      const d = await r.json();
-      if (selected?.id !== edge.id) return;
+      if (!response.ok) throw Error();
+      const d = await response.json();
+      if (token !== detailToken || !$("linkHistoryMessage")) return;
+      const labels =
+        side === "A"
+          ? {
+              rx: g.bNode.name + " → " + g.aNode.name,
+              tx: g.aNode.name + " → " + g.bNode.name,
+            }
+          : {
+              rx: g.aNode.name + " → " + g.bNode.name,
+              tx: g.bNode.name + " → " + g.aNode.name,
+            };
+      window.OpsCharts?.draw(
+        "linkTrafficChart",
+        d.points || [],
+        "traffic",
+        labels,
+      );
       $("linkHistoryMessage").textContent = d.points.length
-        ? d.points.length + " 个真实采样点 · 缺测不连线"
-        : "尚无历史采样";
-      window.OpsCharts?.draw("linkTrafficChart", d.points);
+        ? d.points.length + " 个采样点；间断保留为空。"
+        : "历史尚未累积。";
     } catch {
       if ($("linkHistoryMessage"))
-        $("linkHistoryMessage").textContent = "历史暂未取得";
+        $("linkHistoryMessage").textContent = "历史暂未取得。";
     }
   }
   function nodeEditor(n) {
-    return `<div class="topology-editor"><h3>编辑现场信息</h3><label>显示名称<input id="nodeName" value="${e(n.name)}"></label><label>所在区域<input id="nodeArea" value="${e(n.area)}"></label><label>角色<input id="nodeRole" value="${e(n.role)}"></label><label>备注<input id="nodeNote" value="${e(n.note)}"></label><button id="applyNode">应用修改</button><h3>补充现场连线</h3><label>对端<select id="newPeer">${model.nodes
+    return `<div class="topology-editor"><h3>设备与图标</h3><label>显示名称<input id="nodeName" value="${esc(n.name)}" maxlength="180"></label><label>区域<input id="nodeArea" value="${esc(n.area)}"></label><label>角色<input id="nodeRole" value="${esc(n.role)}"></label><label>Cisco 图标<select id="nodeIcon">${iconOptions.map(([v, l]) => `<option value="${v}"${(n.icon || "") === v ? " selected" : ""}>${l}</option>`).join("")}</select></label><label>备注<input id="nodeNote" value="${esc(n.note)}"></label><button id="applyNode">应用修改</button><h3>增加连线</h3><label>对端<select id="newPeer">${model.nodes
       .filter((x) => x.id !== n.id)
-      .map((x) => `<option value="${e(x.id)}">${e(x.name)}</option>`)
+      .map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`)
       .join(
         "",
-      )}</select></label><label>本端端口<input id="newPortA"></label><label>对端端口<input id="newPortB"></label><button id="addEdge">加入草案</button></div>`;
+      )}</select></label><label>本端接口<input id="newPortA"></label><label>对端接口<input id="newPortB"></label><button id="addEdge">加入草案</button></div>`;
   }
-  function bindDetail() {
-    for (const b of $("graphDetail").querySelectorAll("[data-edge]"))
-      b.onclick = () => {
-        selected = { kind: "edge", id: b.dataset.edge };
-        showEdge(b.dataset.edge);
-      };
-    if (!editing) return;
+  function bindEditors() {
+    if (!$("applyNode")) return;
     const n = model.nodes.find((n) => n.id === selected?.id);
-    if (!$("applyNode") || !n) return;
+    if (!n) return;
     $("applyNode").onclick = () => {
       n.name = $("nodeName").value.trim() || n.name;
       n.area = $("nodeArea").value.trim();
       n.role = $("nodeRole").value.trim();
+      n.icon = $("nodeIcon").value;
       n.note = $("nodeNote").value.trim();
-      dirty = true;
+      changed("设备显示信息已修改。");
+      refreshChoices();
       draw(false);
     };
     $("addEdge").onclick = () => {
@@ -474,53 +707,63 @@
           "manual-" +
           Date.now().toString(36) +
           "-" +
-          Math.random().toString(36).slice(2, 9),
+          Math.random().toString(36).slice(2, 8),
         a: n.id,
         b,
         aPort: $("newPortA").value.trim(),
         bPort: $("newPortB").value.trim(),
         confidence: "现场维护",
       });
-      dirty = true;
+      changed("连线已加入草案，保存后生效。", true);
       draw(false);
+      showNode(n.id);
     };
   }
-  function renderLinks() {
-    $("graphLinks").innerHTML =
-      visibleEdges
-        .map((x) => {
-          const p = port(x),
-            ev = evidence(x);
-          return `<tr><td><button class="link-button" data-graph-node="${e(x.a)}">${e(model.nodes.find((n) => n.id === x.a)?.name)}</button><small>${e(x.aPort)}</small></td><td>${e(model.nodes.find((n) => n.id === x.b)?.name)}<small>${e(x.bPort)}</small></td><td>${rate(p.rxBps)} / ${rate(p.txBps)}<small>${date(p.at)}</small></td><td>${e(ev.label)}</td></tr>`;
-        })
-        .join("") || '<tr><td colspan="4">此范围内暂无已保存的连线。</td></tr>';
-    for (const b of $("graphLinks").querySelectorAll("button"))
-      b.onclick = () => {
-        selected = { kind: "node", id: b.dataset.graphNode };
-        showNode(selected.id);
-      };
+  function editEdge(id) {
+    const edge = model.edges.find((e) => e.id === id);
+    if (!edge) return;
+    startEdit();
+    detail(true);
+    const a = model.nodes.find((n) => n.id === edge.a),
+      b = model.nodes.find((n) => n.id === edge.b);
+    $("graphDetail").innerHTML =
+      closeButton() +
+      `<h3>线路属性</h3><p>${esc(a.name)} ↔ ${esc(b.name)}</p><label>${esc(a.name)} 的接口<input id="edgePortA" value="${esc(edge.aPort)}"></label><label>${esc(b.name)} 的接口<input id="edgePortB" value="${esc(edge.bPort)}"></label><label>介质（采集或现场确认）<select id="edgeMedium"><option value="">待确认</option>${Object.entries(
+        T.media,
+      )
+        .map(
+          ([k, v]) =>
+            `<option value="${k}"${edge.medium === k ? " selected" : ""}>${v}</option>`,
+        )
+        .join(
+          "",
+        )}</select></label><label>线路特征<input id="edgeFeature" maxlength="96" value="${esc(edge.feature)}" placeholder="例如：楼宇上联、备用、LACP（已确认）"></label><label>备注<input id="edgeNote" value="${esc(edge.note)}"></label><p class="small">速率读取接口报告；聚合标记读取聚合成员表。介质和其它特征按确认结果填写。</p><button id="applyEdge">应用修改</button><button id="removeEdge">从草案移除此连线</button>`;
+    $("applyEdge").onclick = () => {
+      edge.aPort = $("edgePortA").value.trim();
+      edge.bPort = $("edgePortB").value.trim();
+      edge.medium = $("edgeMedium").value;
+      edge.feature = $("edgeFeature").value.trim();
+      edge.note = $("edgeNote").value.trim();
+      changed("线路属性已修改。", true);
+      selected = null;
+      draw(false);
+      detail(false);
+    };
+    $("removeEdge").onclick = () => {
+      model.edges = model.edges.filter((x) => x.id !== id);
+      changed("连线已从草案移除，放弃修改可恢复。", true);
+      selected = null;
+      draw(false);
+      detail(false);
+    };
   }
-  function message(text) {
-    $("topologyMessage").textContent = text;
-  }
-  function update(next) {
-    data = next;
-    if (
-      !model ||
-      (!editing && next.saved?.version && next.saved.version !== model.version)
-    )
-      model = clone(next.saved?.nodes?.length ? next.saved : draft());
-    if (!model.nodes.length) {
-      $("graphStatus").textContent =
-        "尚无可用的邻居关系；已有固定拓扑会在取得后单独载入。";
-      return;
-    }
+  function refreshChoices() {
     const old = $("graphScope").value;
     $("graphScope").innerHTML =
-      '<option value="backbone">核心与汇聚</option><option value="all">全部结构节点</option>' +
+      '<option value="backbone">核心与汇聚</option><option value="all">全部结构设备</option>' +
       [...new Set(model.nodes.map((n) => n.area).filter(Boolean))]
-        .sort()
-        .map((a) => `<option value="area:${e(a)}">${e(a)}</option>`)
+        .sort((a, b) => a.localeCompare(b, "zh-CN", { numeric: true }))
+        .map((a) => `<option value="area:${esc(a)}">${esc(a)}</option>`)
         .join("");
     $("graphScope").value = [...$("graphScope").options].some(
       (o) => o.value === old,
@@ -528,62 +771,113 @@
       ? old
       : "backbone";
     $("graphDevices").innerHTML = model.nodes
-      .map((n) => `<option value="${e(n.name)}">${e(n.area)}</option>`)
+      .map(
+        (n) => `<option value="${esc(n.name)}">${esc(n.area || "")}</option>`,
+      )
       .join("");
-    const extra = (data.relations?.nodes || []).filter(
-      (n) =>
-        n.category === "基础设备" && !model.nodes.some((x) => x.id === n.id),
-    );
-    $("topologyMode").textContent =
-      (model.confirmed ? "现场固定拓扑" : "发现草案 · 待现场确认") +
-      " · 版本 " +
-      (model.version || 0) +
-      (extra.length ? " · " + extra.length + " 个新发现待核对" : "");
-    if (!editing) draw(!cy);
   }
+  function update(next) {
+    data = next;
+    if (
+      !model ||
+      (!dirty &&
+        next.saved?.nodes?.length &&
+        next.saved.version !== model.version)
+    ) {
+      model = clone(next.saved?.nodes?.length ? next.saved : draft());
+      model.layouts = model.layouts || {};
+      refreshChoices();
+    }
+    if (!model.nodes.length) {
+      $("graphStatus").textContent = "尚无结构数据";
+      return;
+    }
+    if (
+      dirty &&
+      next.saved?.version !== undefined &&
+      next.saved.version !== model.version
+    )
+      message("服务器拓扑版本已变化；请保存前核对，当前改动仍保留。");
+    draw(!cy);
+  }
+  $("graphPanel").addEventListener("click", (evt) => {
+    const node = evt.target.closest("[data-node]");
+    if (node) {
+      selected = { kind: "node", id: node.dataset.node };
+      showNode(selected.id);
+    }
+    const link = evt.target.closest("[data-link]");
+    if (link) {
+      selected = { kind: "link", id: link.dataset.link };
+      showLink(selected.id);
+    }
+    const edit = evt.target.closest("[data-edit-edge]");
+    if (edit) editEdge(edit.dataset.editEdge);
+    const trend = evt.target.closest("[data-trend-edge]");
+    if (trend)
+      void historyPlot(trend.dataset.trendGroup, trend.dataset.trendEdge);
+    if (evt.target.closest("[data-close-detail]")) {
+      detail(false);
+      cy?.elements().removeClass("dimmed");
+    }
+  });
   $("graphScope").onchange = () => {
-    detailVisible(false);
     focus = null;
     selected = null;
     $("graphQuery").value = "";
-    draw();
+    detail(false);
+    draw(true);
   };
+  $("graphMembers").onchange = () => {
+    selected = null;
+    detail(false);
+    draw(false);
+  };
+  $("graphValues").onchange = () => draw(false);
   $("graphFind").onclick = () => {
-    const q = M.norm($("graphQuery").value),
-      n =
-        model?.nodes.find((n) =>
-          [n.name, n.sourceName, n.address].some((x) => M.norm(x) === q),
-        ) || model?.nodes.find((n) => M.norm(n.name).includes(q));
+    const q = M.norm($("graphQuery").value);
     if (!q) {
       focus = null;
-      draw();
+      detail(false);
+      draw(true);
       return;
     }
+    const n =
+      model?.nodes.find((n) =>
+        [n.name, sourceName(n), n.address].some((v) => M.norm(v) === q),
+      ) || model?.nodes.find((n) => M.norm(n.name).includes(q));
     if (!n) {
-      message("固定结构中没有该设备，可通过顶部“终端定位”查询新发现。");
+      message("固定结构中未找到；可用顶栏终端搜索查发现记录。");
       return;
     }
     focus = n.id;
     selected = { kind: "node", id: n.id };
-    draw();
+    draw(true);
+    showNode(n.id);
   };
   $("graphQuery").onkeydown = (evt) => {
     if (evt.key === "Enter") $("graphFind").click();
   };
-  $("graphFit").onclick = () => {
-    cy?.fit(undefined, 35);
-  };
+  $("graphFit").onclick = fit;
   $("graphZoomIn").onclick = () =>
-    cy && cy.zoom(Math.min(2.4, cy.zoom() * 1.25));
+    cy && cy.zoom(Math.min(2.5, cy.zoom() * 1.2));
   $("graphZoomOut").onclick = () =>
-    cy && cy.zoom(Math.max(0.2, cy.zoom() / 1.25));
+    cy && cy.zoom(Math.max(0.25, cy.zoom() / 1.2));
+  $("editTopology").onclick = () => {
+    if (!model) return;
+    startEdit();
+    message("直接拖动设备调整位置；选设备或连线可编辑。");
+    if (selected?.kind === "node") showNode(selected.id);
+    else if (selected?.kind === "link") showLink(selected.id);
+  };
   $("addTopologyNode").onclick = () => {
-    detailVisible(true);
+    detail(true);
     const candidates = (data.relations?.nodes || []).filter(
       (n) => !model.nodes.some((x) => x.id === n.id),
     );
     $("graphDetail").innerHTML =
-      `<h3>添加到现场草案</h3><label>从发现结果选择<select id="newDiscovered"><option value="">手工登记</option>${candidates.map((n) => `<option value="${e(n.id)}">${e(n.name)} · ${e(n.role)}</option>`).join("")}</select></label><label>显示名称<input id="newNodeName" maxlength="180"></label><label>管理地址（选填）<input id="newNodeAddress" maxlength="180"></label><label>区域（选填）<input id="newNodeArea" maxlength="180"></label><button id="applyNewNode">加入草案</button><p class="small">发现对象会带入已有的邻居连线。手工登记不会触发网络扫描；设备尚无观测时显示状态待核。</p>`;
+      closeButton() +
+      `<h3>加入设备</h3><label>发现结果<select id="newDiscovered"><option value="">手工登记</option>${candidates.map((n) => `<option value="${esc(n.id)}">${esc(n.name)} · ${esc(n.role)}</option>`).join("")}</select></label><label>名称<input id="newNodeName"></label><label>管理地址<input id="newNodeAddress"></label><label>区域<input id="newNodeArea"></label><label>Cisco 图标<select id="newNodeIcon">${iconOptions.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select></label><button id="applyNewNode">加入草案</button><p class="small">手工登记仅修改显示结构，不触发设备扫描。</p>`;
     $("newDiscovered").onchange = () => {
       const n = candidates.find((n) => n.id === $("newDiscovered").value);
       if (n) {
@@ -592,82 +886,81 @@
       }
     };
     $("applyNewNode").onclick = () => {
-      const source = candidates.find((n) => n.id === $("newDiscovered").value),
+      const n = candidates.find((n) => n.id === $("newDiscovered").value),
         name = $("newNodeName").value.trim();
       if (!name) {
         $("newNodeName").focus();
         return;
       }
       const id =
-        source?.id ||
+        n?.id ||
         "manual-" +
           Date.now().toString(36) +
           "-" +
-          Math.random().toString(36).slice(2, 9);
+          Math.random().toString(36).slice(2, 8);
       model.nodes.push({
         id,
         name,
-        sourceName: source?.name || name,
+        sourceName: n?.name || name,
         address: $("newNodeAddress").value.trim(),
         area: $("newNodeArea").value.trim(),
-        role: source?.role || "现场登记",
-        tier: source?.tier ?? null,
+        role: n?.role || "现场登记",
+        tier: n?.tier ?? null,
+        icon: $("newNodeIcon").value,
         note: "",
       });
-      const ids = new Set(model.nodes.map((n) => n.id));
+      const ids = new Set(model.nodes.map((x) => x.id));
       for (const edge of data.relations?.edges || []) {
         if (
-          edge.kind !== "lldp" ||
-          (edge.a !== id && edge.b !== id) ||
-          !ids.has(edge.a) ||
-          !ids.has(edge.b)
+          edge.kind === "lldp" &&
+          (edge.a === id || edge.b === id) &&
+          ids.has(edge.a) &&
+          ids.has(edge.b)
         )
-          continue;
-        model.edges.push({
-          id: "added-" + Date.now().toString(36) + "-" + model.edges.length,
-          a: edge.a,
-          b: edge.b,
-          aPort: edge.aPort,
-          bPort: edge.bPort,
-          confidence: edge.confidence,
-        });
+          model.edges.push({
+            id: "added-" + Date.now().toString(36) + "-" + model.edges.length,
+            a: edge.a,
+            b: edge.b,
+            aPort: edge.aPort,
+            bPort: edge.bPort,
+            confidence: edge.confidence,
+          });
       }
-      dirty = true;
+      changed("设备已加入草案。", true);
+      refreshChoices();
       focus = id;
       selected = { kind: "node", id };
-      message("已加入草案，保存后生效。");
-      draw();
+      draw(true);
+      showNode(id);
     };
   };
-  $("editTopology").onclick = () => {
-    if (!model) return;
-    editing = true;
-    dirty = false;
-    $("editTopology").hidden = true;
-    $("saveTopology").hidden = false;
-    $("cancelTopology").hidden = false;
-    $("addTopologyNode").hidden = false;
-    message("拖动节点固定位置；点节点或连线编辑现场信息。采集不会改动此草案。");
-    if (selected?.kind === "node") showNode(selected.id);
-  };
   $("cancelTopology").onclick = () => {
+    model = clone(data.saved?.nodes?.length ? data.saved : draft());
+    model.layouts = model.layouts || {};
     editing = false;
     dirty = false;
-    model = clone(data.saved?.nodes?.length ? data.saved : draft());
     $("editTopology").hidden = false;
-    $("saveTopology").hidden = true;
-    $("cancelTopology").hidden = true;
-    $("addTopologyNode").hidden = true;
-    message("已取消未保存修改。");
-    draw();
+    for (const id of ["addTopologyNode", "saveTopology", "cancelTopology"])
+      $(id).hidden = true;
+    message("已放弃未保存修改。");
+    detail(false);
+    refreshChoices();
+    draw(true);
   };
   $("saveTopology").onclick = () => {
     $("topologyConfirmed").checked = !!model.confirmed;
     $("topologySaveError").textContent = "";
     dialog.showModal();
   };
+  $("cancelSave").onclick = () => dialog.close();
+  $("topologyKey").onkeydown = (evt) => {
+    if (evt.key === "Enter") {
+      evt.preventDefault();
+      $("confirmTopologySave").click();
+    }
+  };
   $("confirmTopologySave").onclick = async () => {
-    key = $("topologyKey").value;
+    const key = $("topologyKey").value;
     if (!key) {
       $("topologySaveError").textContent = "请输入维护密钥。";
       return;
@@ -675,7 +968,7 @@
     $("confirmTopologySave").disabled = true;
     try {
       model.confirmed = $("topologyConfirmed").checked;
-      const r = await fetch("api/topology", {
+      const response = await fetch("api/topology", {
           method: "PUT",
           headers: {
             "Content-Type": "application/json",
@@ -683,48 +976,54 @@
           },
           body: JSON.stringify(model),
         }),
-        v = await r.json();
-      if (!r.ok) throw Error(v.error || "保存失败");
-      model = v;
-      data.saved = v;
-      data.onSaved?.(v);
+        value = await response.json();
+      if (!response.ok) throw Error(value.error || "保存失败");
+      model = value;
+      model.layouts = model.layouts || {};
+      data.saved = value;
+      data.onSaved?.(value);
       editing = false;
       dirty = false;
-      $("editTopology").hidden = false;
-      $("saveTopology").hidden = true;
-      $("cancelTopology").hidden = true;
-      $("addTopologyNode").hidden = true;
       dialog.close();
-      message("已保存版本 " + v.version + "；设备离线不会删除结构。");
-      update(data);
-    } catch (err) {
-      $("topologySaveError").textContent = err.message;
+      $("editTopology").hidden = false;
+      for (const id of ["addTopologyNode", "saveTopology", "cancelTopology"])
+        $(id).hidden = true;
+      message("已保存位置与结构 · v" + value.version);
+      draw(false);
+    } catch (error) {
+      $("topologySaveError").textContent = error.message;
     } finally {
-      key = "";
       $("topologyKey").value = "";
       $("confirmTopologySave").disabled = false;
     }
   };
   dialog.addEventListener("close", () => {
     $("topologyKey").value = "";
-    key = "";
   });
-  window.addEventListener("beforeunload", (evt) => {
-    if (editing && dirty) {
-      evt.preventDefault();
-      evt.returnValue = "";
+  window.addEventListener("beforeunload", (event) => {
+    if (dirty) {
+      event.preventDefault();
+      event.returnValue = "";
     }
   });
   window.addEventListener("ops-theme", () => {
-    if (cy) cy.style(style());
+    if (cy) cy.style(styles());
+  });
+  window.addEventListener("resize", () => {
+    if (cy && !dragging && sizeCanvas()) cy.resize();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !dialog.open) detail(false);
   });
   window.OpsTopology = {
     update,
-    resize: () => {
-      if (cy) {
-        cy.resize();
-        cy.fit(undefined, 35);
-      }
-    },
+    resize: () =>
+      requestAnimationFrame(() => {
+        if (!cy) draw(true);
+        else if (sizeCanvas()) {
+          cy.resize();
+          if (!dirty) fit();
+        }
+      }),
   };
 })();

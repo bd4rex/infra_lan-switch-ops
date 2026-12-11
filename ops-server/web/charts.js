@@ -9,7 +9,7 @@
       minute: "2-digit",
       hour12: false,
     }).format(new Date(at * 1000));
-  function draw(id, points, kind = "traffic") {
+  function draw(id, points, kind = "traffic", directionLabels = {}) {
     charts.get(id)?.destroy();
     charts.delete(id);
     const canvas = document.getElementById(id);
@@ -36,7 +36,7 @@
     };
     const traffic = [
       {
-        label: "RX 收",
+        label: directionLabels.rx || "RX 收",
         data: samples.map((p) => ({
           x: p.at * 1000,
           y: typeof p.rx === "number" ? p.rx / 1e6 : null,
@@ -45,7 +45,7 @@
         backgroundColor: "#087e8b18",
       },
       {
-        label: "TX 发",
+        label: directionLabels.tx || "TX 发",
         data: samples.map((p) => ({
           x: p.at * 1000,
           y: typeof p.tx === "number" ? p.tx / 1e6 : null,

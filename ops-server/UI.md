@@ -10,7 +10,9 @@
 - `provider-evidence.html`：继续核对原有 Netdisco / LibreNMS 来源回执，不改变既有批量发现和轮转任务。
 - `inventory.html`：明确标为历史资产台账；其中状态、累计计数与拓扑示意不冒充当前状态。
 
-所有页面共用 `shell.css` / `shell.js`；无 CDN、字体或第三方分析请求。Cytoscape.js 与 Chart.js 按固定版本随站点发布，许可证位于 `web/vendor/`。
+所有页面共用 `shell.css` / `shell.js` / `compact.css`，默认深色，采用紧凑顶部导航、行内状态汇总和浮动明细。画布按实际剩余视口高度调整。无 CDN、字体或第三方分析请求。Cytoscape.js 与 Chart.js 按固定版本随站点发布，许可证位于 `web/vendor/`。
+
+拓扑图标使用 [Cisco 官方网络图标](https://www.cisco.com/c/en/us/about/brand-center/network-topology-icons.html)中的原始 PNG，未改色、裁剪或重绘。资产和来源记录位于 `web/vendor/cisco/`；图标表示设备类别，真实厂商仍以名称和型号为准。
 
 ## 现场固定拓扑
 
@@ -18,9 +20,17 @@
 
 管理员可以拖动节点、修改名称/区域/备注、修正端口并补充连线，然后保存草案或勾选现场确认。结构保存后，设备离线、采集失败或不再出现在发现结果中，均不会自动删除节点和连线；状态变为不可达/待更新，流量单独失效。新发现只提示待核对。
 
+无需先进入维护即可拖动；位置调整进入未保存状态，刷新数据不会重排节点。按骨干、全部、楼宇和设备聚焦分别保存坐标；关闭页面前提示未保存修改。维护中可选择路由器、三层交换机、交换机、无线控制器或 AP 图标。
+
+每组链路显示两个有向箭头，箭头指向接收设备。A→B 使用 A 的 TX，或在同一有效观察端 B 的 RX；B→A 反之。详情和历史曲线直接显示发送设备→接收设备，并注明观察端和采样时间。平行接口默认折叠，同一观察端的唯一成员求和，不能重复累计链路两端。成员可展开。无有效采样显示缺测，断开链路保留并标记 DOWN。
+
+灰色标注显示接口报告速率、聚合成员关系，以及已确认的光纤/网线/DAC/AOC等介质和线路说明。部分成员的特征带数量标识，未知介质留待现场确认，不从设备名称推断。累计计数不是图上的流量值。
+
 保存使用 `PUT /api/topology`，必须带维护密钥和当前版本号。密钥仅存于服务器 `relations/site/topology-edit.key`，权限 0600，不写进页面、仓库或浏览器存储。版本冲突返回 409，错误密钥返回 403。每次保存前，将旧版本留在 `/srv/ops-dashboard/topology/history/`，可由管理员恢复。
 
 `ops-topology@.service` 只监听服务器回环端口 18763，由既有 nginx 入口转发。它只维护拓扑文件，历史查询使用 SQLite 只读连接并允许创建共享锁文件；不下发交换机或控制器配置。
+
+并行维护来源采集页面时，可使用 `nginx/ops-dashboard-ui-overlay.conf`。将示例主机名替换成实际管理地址，并作为 `sites-enabled/zz-ops-dashboard-ui` 加载，保留原 `ops-dashboard` 为 8083 的默认站点。覆盖站点仅处理三条新增数据路径和 `/api/`；其余请求用固定内部 Host 转交原站点，所以原有来源功能新增路径仍能生效。禁止把覆盖站点设为默认站点；配置内的内部 Host 防护在默认站点缺失时返回 503，避免递归转发。上线验证新接口、原来源接口、静态页面、私有文件 404 和未认证写入 403。回退覆盖配置时移除该符号链接，执行 `nginx -t` 后重新加载，原站点不需要恢复旧副本。
 
 ## 详细采集
 
@@ -57,7 +67,7 @@ OID 来自部署中现有 LibreNMS 厂商 MIB，由 Net-SNMP 解析为数字 OID
 
 ```sh
 python3 -m unittest discover -s ops-server/tests -v
-node --test ops-server/tests/ops_model.test.cjs
+node --test ops-server/tests/ops_model.test.cjs ops-server/tests/topology_data.test.cjs
 ```
 
 验证包括计数重置/回绕、64 位计数精度、过期数据、连续区间、MAC 格式、AP 缺测留存、身份导出白名单、固定结构的版本冲突与备份。上线还需验证真实读数、搜索、深链、拓扑维护、历史图表与窄屏；替身测试不代表长期容量验收。

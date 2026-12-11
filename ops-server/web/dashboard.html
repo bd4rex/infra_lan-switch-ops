@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -12,8 +12,10 @@
     <script src="ops-model.js" defer></script>
     <script src="shell.js" defer></script>
     <script src="vendor/cytoscape.min.js" defer></script>
+    <script src="topology-data.js" defer></script>
     <script src="topology-view.js" defer></script>
     <script src="dashboard.js" defer></script>
+    <link rel="stylesheet" href="compact.css" />
   </head>
   <body data-page="dashboard">
     <main id="main">
@@ -47,23 +49,26 @@
           </div>
         </form>
         <div class="metrics" id="metrics" aria-label="最近一次巡检"></div>
-        <div class="overview-grid">
-          <section class="card attention-card">
-            <div class="section-heading">
-              <h2>当前关注</h2>
-              <a href="#devices">全部设备 →</a>
-            </div>
-            <div id="attention"></div>
-          </section>
-          <section class="card source-card">
-            <div class="section-heading"><h2>观测是否可信</h2></div>
-            <div id="sourceHealth"></div>
-            <a class="small" href="provider-evidence.html"
-              >核对各来源与采样时间 →</a
-            >
-          </section>
-        </div>
         <div id="overviewGraph"></div>
+        <details class="overview-more">
+          <summary>事件与来源详情</summary>
+          <div class="overview-grid">
+            <section class="card attention-card">
+              <div class="section-heading">
+                <h2>当前关注</h2>
+                <a href="#devices">全部设备 →</a>
+              </div>
+              <div id="attention"></div>
+            </section>
+            <section class="card source-card">
+              <div class="section-heading"><h2>观测是否可信</h2></div>
+              <div id="sourceHealth"></div>
+              <a class="small" href="provider-evidence.html"
+                >核对各来源与采样时间 →</a
+              >
+            </section>
+          </div>
+        </details>
         <section class="card recent-card">
           <div class="section-heading">
             <h2>最近发生</h2>
@@ -330,7 +335,7 @@
         <div
           id="networkGraph"
           role="img"
-          aria-label="可交互网络拓扑。也可使用右侧设备和链路明细列表。"
+          aria-label="可拖动网络拓扑。箭头指向该流量的接收端；也可用下方链路表查看明细。"
         ></div>
         <aside class="graph-detail" id="graphDetail">
           <h3>从骨干开始</h3>
@@ -351,7 +356,7 @@
               <tr>
                 <th>观察设备 / 端口</th>
                 <th>另一端 / 端口</th>
-                <th>RX / TX</th>
+                <th>两个方向的平均流量</th>
                 <th>证据</th>
               </tr>
             </thead>

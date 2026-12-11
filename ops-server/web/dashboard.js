@@ -361,43 +361,36 @@ function priorities() {
       (d) => !d.retained && M.fresh(d.seenAt, 20) && d.alerts?.length,
     ),
     validDs = ds.filter((d) => !d.retained && M.fresh(d.seenAt, 20));
-  const card = (title, href, body) =>
-    `<article class="card"><div class="section-heading"><h2>${title}</h2><a href="${href}">详情 →</a></div>${body}</article>`;
+  const chip = (title, href, value, hint, state = "") =>
+    `<a class="priority-chip" href="${href}"${state ? ' data-state="' + state + '"' : ""}><span>${title}</span><b>${value}</b><small>${hint}</small></a>`;
   $("priorityGroups").innerHTML =
-    card(
-      "核心与楼宇上联",
+    chip(
+      "核心 / 上联",
       "#topology",
       top.length
-        ? top
-            .map(
-              (p) =>
-                `<div class="priority-line">${dev(p.device)}<small>${esc(p.name)} · RX ${rate(p.rxBps)} / TX ${rate(p.txBps)}</small></div>`,
-            )
-            .join("")
-        : '<p class="small">等待两次有效采样，不显示估计流量。</p>',
+        ? rate(Math.max(top[0].rxBps || 0, top[0].txBps || 0))
+        : "待采样",
+      "最高方向速率",
     ) +
-    card(
-      "两套无线",
+    chip(
+      "无线",
       "wireless.html",
-      `<div class="priority-number">${aps.length ? num(aps.filter((a) => a.current && a.online === true).length) : "—"}<small> 在线 AP</small></div><p class="small">${aps.filter((a) => a.current && a.online === false).length} 个离线或留存 AP · ${cs.reduce((n, c) => n + (!vm.optional.wireless && !c.retained && M.fresh(c.seenAt, 20) ? (c.stations || []).filter((s) => s.associated).length : 0), 0)} 条终端关联</p>`,
+      aps.filter((a) => a.current && a.online === true).length + " AP 在线",
+      cs
+        .filter((c) => M.fresh(c.seenAt, 20) && !c.retained)
+        .reduce(
+          (sum, c) =>
+            sum + (c.stations || []).filter((s) => s.associated).length,
+          0,
+        ) + " 条关联",
     ) +
-    card(
-      "互联网出口",
-      "#devices",
-      fw.length
-        ? fw
-            .map(
-              (d) =>
-                `<div class="priority-line">${dev(d.name)}<small>${esc(quality(d.status))} · ${date(d.seenAt)}</small></div>`,
-            )
-            .join("")
-        : '<p class="small">待接入 · 按本次安排留作后续补充。</p>',
-    ) +
-    card(
+    chip(
       "设备健康",
       "#devices",
-      `<div class="priority-number">${ds.length ? num(health.length) : "—"}<small> 有健康提示</small></div><p class="small">${validDs.length} 台有有效详细采样 · ${ds.length - validDs.length} 台缺测或留存。温度、电源、风扇与重启分项核对。</p>`,
-    );
+      health.length + " 条提示",
+      validDs.length + "/" + ds.length + " 详细采样",
+    ) +
+    chip("互联网出口", "#about", "待接入", "后续补充");
 }
 function devices() {
   if (!vm.current) {
@@ -783,6 +776,9 @@ function openDevice(name, show = true) {
 function view() {
   let k = location.hash.slice(1) || "overview";
   if (!views[k]) k = "overview";
+  const previous = document.body.dataset.view;
+  document.body.dataset.view = k;
+  if (previous && previous !== k) window.scrollTo(0, 0);
   for (const id of Object.keys(views)) $("v-" + id).hidden = id !== k;
   $("viewTitle").textContent = views[k][0];
   $("viewSubtitle").textContent = views[k][1];

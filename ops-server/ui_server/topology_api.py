@@ -27,8 +27,10 @@ def validate(value):
         raise ValueError('拓扑超出本次保存上限')
     ids = set()
     for node in value['nodes']:
+        if not isinstance(node, dict):
+            raise ValueError('节点无效')
         ident = node.get('id')
-        if not isinstance(ident, str) or not 1 <= len(ident) <= 100 or ident in ids:
+        if not isinstance(ident, str) or not 1 <= len(ident) <= 100 or ident in ids or ident in ('__proto__', 'constructor', 'prototype'):
             raise ValueError('节点标识无效或重复')
         ids.add(ident)
         if 'tier' in node and node['tier'] is not None and (type(node['tier']) is not int or not 0 <= node['tier'] <= 9):
@@ -36,27 +38,48 @@ def validate(value):
         for field in ['name', 'sourceName', 'area', 'role', 'address', 'model', 'note']:
             if field in node and (not isinstance(node[field], str) or len(node[field]) > 500):
                 raise ValueError('节点文字无效')
+        if node.get('icon', '') not in ('', 'router', 'layer3-switch', 'switch', 'wireless-controller', 'access-point'):
+            raise ValueError('图标类型无效')
         for field in ['x', 'y']:
             if field in node and (not isinstance(node[field], (int, float)) or not math.isfinite(node[field]) or abs(node[field]) > 100000):
                 raise ValueError('节点位置无效')
     edge_ids = set()
     for edge in value['edges']:
+        if not isinstance(edge, dict):
+            raise ValueError('连线无效')
         if edge.get('a') not in ids or edge.get('b') not in ids or edge['a'] == edge['b']:
             raise ValueError('连线端点无效')
         ident = edge.get('id')
         if not isinstance(ident, str) or not ident or ident in edge_ids or len(ident) > 180:
             raise ValueError('连线标识无效或重复')
         edge_ids.add(ident)
-        for field in ['aPort', 'bPort', 'note', 'confidence']:
+        for field in ['aPort', 'bPort', 'note', 'confidence', 'feature']:
             if field in edge and (not isinstance(edge[field], str) or len(edge[field]) > 500):
                 raise ValueError('连线字段无效')
+        if edge.get('medium', '') not in ('', 'fiber', 'copper', 'dac', 'aoc', 'wireless', 'virtual'):
+            raise ValueError('线路介质无效')
     if not isinstance(value.get('confirmed', False), bool):
         raise ValueError('现场确认标记无效')
+    layouts = value.get('layouts', {})
+    if not isinstance(layouts, dict) or len(layouts) > 256:
+        raise ValueError('视图布局无效')
+    clean_layouts = {}
+    for view, positions in layouts.items():
+        if not isinstance(view, str) or len(view) > 160 or view in ('__proto__', 'constructor', 'prototype') or not isinstance(positions, dict) or len(positions) > 5000:
+            raise ValueError('布局视图无效')
+        clean_layouts[view] = {}
+        for ident, point in positions.items():
+            if ident not in ids or not isinstance(point, dict):
+                raise ValueError('布局节点无效')
+            if any(type(point.get(axis)) not in (int, float) or not math.isfinite(point[axis]) or abs(point[axis]) > 100000 for axis in ('x', 'y')):
+                raise ValueError('布局坐标无效')
+            clean_layouts[view][ident] = {axis: point[axis] for axis in ('x', 'y')}
     # Explicit projection: browser input cannot introduce file paths or executable options.
     return {
         'schema': 1, 'confirmed': value.get('confirmed', False),
-        'nodes': [{k: n[k] for k in ['id', 'name', 'sourceName', 'area', 'role', 'address', 'model', 'note', 'tier', 'x', 'y'] if k in n} for n in value['nodes']],
-        'edges': [{k: e[k] for k in ['id', 'a', 'b', 'aPort', 'bPort', 'note', 'confidence'] if k in e} for e in value['edges']],
+        'nodes': [{k: n[k] for k in ['id', 'name', 'sourceName', 'area', 'role', 'address', 'model', 'note', 'tier', 'x', 'y', 'icon'] if k in n} for n in value['nodes']],
+        'edges': [{k: e[k] for k in ['id', 'a', 'b', 'aPort', 'bPort', 'note', 'confidence', 'medium', 'feature'] if k in e} for e in value['edges']],
+        'layouts': clean_layouts,
     }
 
 
@@ -153,6 +176,8 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < size <= 2_000_000:
                 return self.reply(413, {'error': '请求大小无效'})
             value = json.loads(self.rfile.read(size))
+            if not isinstance(value, dict):
+                raise ValueError('需要拓扑对象')
             expected = value.get('version')
             if type(expected) is not int:
                 raise ValueError('缺少版本号')
