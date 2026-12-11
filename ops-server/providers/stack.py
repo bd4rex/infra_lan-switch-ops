@@ -117,6 +117,8 @@ def mount(src, dest, ro=False):
 
 def container(alias, podname, img, args=(), cmd=(), memory="640m", cpus="0.8"):
     name = PREFIX + alias
+    if alias == "nd-backend":
+        args = ["--init", *args]
     if exists("container", name):
         ownership("container", name)
         ctl("start", name)

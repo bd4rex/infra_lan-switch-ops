@@ -1,0 +1,8 @@
+[Unit]
+Description=Limit the observer namespaces during the registered campaign (%i)
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -u -B /var/lib/ops-observers/bin/campaign_guard.py --campaign %i
+Nice=15
+CPUWeight=15
+TimeoutStopSec=10

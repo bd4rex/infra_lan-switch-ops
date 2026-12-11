@@ -153,6 +153,7 @@ function renderSources() {
     ),
   );
   ui('status').classList.toggle('warn', !!bad || late);
+  const archiveReport = d.campaignReport;
   ui('status').textContent =
     '汇总时间 ' +
     date(d.generatedAt) +
@@ -165,6 +166,11 @@ function renderSources() {
         ? '部分来源待补采或已过期，详见各自回执'
         : '两套平台均有有效回执') +
     (d.lastCycle?.status === 'deferred' ? '　·　最近调度已为既有任务让行' : '');
+  if (archiveReport) {
+    ui('status').textContent =
+      '本轮归档 · ' + date(archiveReport.start) + ' 至 ' + date(archiveReport.end) +
+      ' · ' + archiveReport.deviceCoverage + ' 台，按各来源时刻核验。';
+  }
 }
 function matches(r) {
   if (
@@ -309,7 +315,8 @@ async function refresh() {
   state.busy = true;
   ui('refresh').disabled = true;
   try {
-    const d = await read('data/relations/provider-evidence.json');
+    const archived = new URL(location.href).searchParams.get('campaign') === 'last';
+    const d = await read(archived ? 'data/relations/campaign-summary.json' : 'data/relations/provider-evidence.json');
     if (
       d.schema !== 1 ||
       !Array.isArray(d.devices) ||
@@ -399,15 +406,16 @@ async function campaignStatus() {
     ui('campaignSummary').textContent =
       '开始 ' +
       date(d.startedAt) +
-      ' · 已分 ' +
-      d.batches +
-      ' 批 · 累计让行约 ' +
+      ' · 最多并发 ' +
+      d.concurrency +
+      ' 台 · 累计让行约 ' +
       Math.round(d.waitSeconds / 60) +
-      ' 分钟。下方结果以各自观测时间为准。';
+      ' 分钟。各来源观测时间分列，分批留存覆盖整个任务时段。';
     if (d.report) {
       const r = d.report;
       ui('campaignSummary').textContent +=
-        ' 本轮地址 ' +
+        ' 本轮 MAC 标识 ' + r.uniqueInterfaces + '，新增 ' + r.newInterfaces +
+        '。本轮地址记录 ' +
         r.after +
         '，相对开始快照新增 ' +
         r.added +
@@ -415,7 +423,12 @@ async function campaignStatus() {
         r.absent +
         '。唯一接入口线索 ' +
         r.uniquePorts +
-        '，物理直连仍按独立证据核验。';
+        (r.newInterfacesWithUniquePort == null ? '' : '，其中本轮新增 MAC 标识 ' + r.newInterfacesWithUniquePort + ' 个') +
+        '。MAC 标识不等于物理设备台数；物理直连仍按独立证据核验。';
+      const link = document.createElement('a');
+      link.href = 'provider-evidence.html?campaign=last&direction=unique#directory';
+      link.textContent = ' 查看本轮归档的唯一端口线索';
+      ui('campaignSummary').append(link);
     }
   } catch {
     /* A one-off campaign is optional. */

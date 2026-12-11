@@ -2,10 +2,11 @@
 """Gate only the observers' private namespaces while the one-off campaign yields."""
 
 import json
+import argparse
 import os
 import subprocess
 import time
-from campaign import allowed
+from sample import budget
 from sample import SITE, STATE
 
 
@@ -24,12 +25,19 @@ def set_allowed(enabled):
     values = ", ".join(str(ipaddress.IPv4Address(t)) for t in names)
     for pod in ("nd", "ln"):
         pid = command(
-            ["podman", "inspect", "--format", "{{.State.Pid}}", "opsobs-" + pod + "-infra"]
+            [
+                "podman",
+                "inspect",
+                "--format",
+                "{{.State.Pid}}",
+                "opsobs-" + pod + "-infra",
+            ]
         ).strip()
         if (
             not pid.isdecimal()
             or int(pid) < 2
-            or os.stat("/proc/" + pid + "/ns/net").st_ino == os.stat("/proc/self/ns/net").st_ino
+            or os.stat("/proc/" + pid + "/ns/net").st_ino
+            == os.stat("/proc/self/ns/net").st_ino
         ):
             raise RuntimeError("invalid network namespace")
         change = "flush set inet ops_observer registered\n"
@@ -46,14 +54,14 @@ def set_allowed(enabled):
             raise RuntimeError("namespace update failed")
 
 
-def main():
+def main(campaign):
     last = None
     while True:
-        p = STATE / "campaigns/full90-20261211/progress.json"
+        p = STATE / "campaigns" / campaign / "progress.json"
         if p.exists() and json.loads(p.read_text()).get("state") == "complete":
             set_allowed(True)
             return
-        enabled = allowed() > 8
+        enabled = budget() > 8
         if enabled != last:
             set_allowed(enabled)
             last = enabled
@@ -61,4 +69,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--campaign", required=True)
+    args = parser.parse_args()
+    if not args.campaign.replace("-", "").isalnum():
+        raise ValueError("invalid campaign")
+    main(args.campaign)

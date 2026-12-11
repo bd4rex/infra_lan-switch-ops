@@ -21,7 +21,9 @@ OUT = DASH / "data/relations"
 def local_key():
     path = SITE / "alias.key"
     try:
-        with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb") as f:
+        with os.fdopen(
+            os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb"
+        ) as f:
             f.write(secrets.token_bytes(32))
     except FileExistsError:
         pass
@@ -40,9 +42,15 @@ def history(records):
             )
             con.executemany(
                 "INSERT INTO history(id,first,last) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET first=min(first,excluded.first),last=max(last,excluded.last)",
-                ((r["id"], r.get("first") or r["last"], r["last"]) for r in records if r.get("last")),
+                (
+                    (r["id"], r.get("first") or r["last"], r["last"])
+                    for r in records
+                    if r.get("last")
+                ),
             )
-        times = dict((i, (f, l)) for i, f, l in con.execute("SELECT id,first,last FROM history"))
+        times = dict(
+            (i, (f, l)) for i, f, l in con.execute("SELECT id,first,last FROM history")
+        )
         for r in records:
             if r["id"] in times:
                 r["first"], r["last"] = times[r["id"]]
@@ -85,13 +93,17 @@ def run(cached=False, refresh_keys=None):
             except (EvidenceError, OSError, TypeError, KeyError, ValueError) as ex:
                 result = dict(cached_result)
                 result["apiIssue"] = (
-                    str(ex) if isinstance(ex, EvidenceError) else "本机来源配置或数据不可用"
+                    str(ex)
+                    if isinstance(ex, EvidenceError)
+                    else "本机来源配置或数据不可用"
                 )
             status = event.get("status", "unverified")
             if (
                 status == "running"
                 and event.get("at")
-                and (datetime.now().astimezone() - datetime.fromisoformat(event["at"])).total_seconds()
+                and (
+                    datetime.now().astimezone() - datetime.fromisoformat(event["at"])
+                ).total_seconds()
                 > 300
             ):
                 status = "timeout"
@@ -140,14 +152,23 @@ def run(cached=False, refresh_keys=None):
         save(STATE / "candidate-map.json", dict(generatedAt=at, items=lookup))
         save(OUT / "provider-evidence.json", summary, 0o644)
         # The summary references a completed immutable file. Retain recent versions for readers mid-request.
-        for f in sorted(folder.glob("candidates-*.json"), key=lambda p: p.stat().st_mtime, reverse=True)[
-            4:
-        ]:
-            if f != detail and f.parent == folder and len(f.stem) == 31:
+        protected = set(load(STATE / "protected-snapshots.json", []))
+        for f in sorted(
+            folder.glob("candidates-*.json"),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )[4:]:
+            if (
+                f != detail
+                and f.name not in protected
+                and f.parent == folder
+                and len(f.stem) == 31
+            ):
                 f.unlink(missing_ok=True)
         print(
             json.dumps(
-                {"sources": len(seeds), "counts": counts, "snapshot": signature}, ensure_ascii=False
+                {"sources": len(seeds), "counts": counts, "snapshot": signature},
+                ensure_ascii=False,
             )
         )
 
@@ -155,9 +176,15 @@ def run(cached=False, refresh_keys=None):
 if __name__ == "__main__":
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--cached", action="store_true", help="只重新汇总已取得的 API 缓存")
-    parser.add_argument("--refresh", nargs="*", help="只刷新给定登记键，其他来源保留缓存")
-    parser.add_argument("--latest", action="store_true", help="只刷新最近常规轮转的一台来源")
+    parser.add_argument(
+        "--cached", action="store_true", help="只重新汇总已取得的 API 缓存"
+    )
+    parser.add_argument(
+        "--refresh", nargs="*", help="只刷新给定登记键，其他来源保留缓存"
+    )
+    parser.add_argument(
+        "--latest", action="store_true", help="只刷新最近常规轮转的一台来源"
+    )
     args = parser.parse_args()
     keys = set(args.refresh) if args.refresh is not None else None
     if args.latest:

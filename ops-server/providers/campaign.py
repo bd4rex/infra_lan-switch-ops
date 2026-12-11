@@ -36,7 +36,7 @@ def native_metric(seed, field):
         return None
 
 
-def observe(queue, secret, seed, platform, campaign_start):
+def observe(queue, secret, seed, platform, campaign_start, retry=False):
     start = now()
     ip = seed["ip"]
     previous = queue.get(seed["key"], {}).get(platform, {})
@@ -57,14 +57,15 @@ def observe(queue, secret, seed, platform, campaign_start):
             operations.append(("arpnip", "last_arpnip"))
     else:
         operations = [("enroll", None), ("discover", None)]
+    step_limit = 130 if retry else 70
     deadline = time.monotonic() + min(165, allowed())
     for operation, metric in operations:
-        remaining = int(min(70, allowed(), deadline - time.monotonic()))
+        remaining = int(min(step_limit, allowed(), deadline - time.monotonic()))
         if remaining < 12:
             result["steps"].append(dict(step=operation, status="deferred", at=now()))
             break
         if platform == "netdisco":
-            remaining = int(min(70, allowed(), deadline - time.monotonic()))
+            remaining = int(min(step_limit, allowed(), deadline - time.monotonic()))
             if remaining < 12:
                 value = dict(step=operation, status="deferred", at=now())
             elif (
@@ -164,7 +165,7 @@ def public_progress(record):
         attempts=record["attempts"],
         batches=record["batches"],
         waitSeconds=round(record["waitSeconds"]),
-        concurrency=2,
+        concurrency=record.get("concurrency", 2),
         sourcesOK=sum(v.get("status") == "ok" for d in devices for v in d["sources"].values()),
         devices=devices,
     )
@@ -173,6 +174,7 @@ def public_progress(record):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--campaign", required=True)
+    parser.add_argument("--workers", type=int, choices=(1, 2, 3, 4), default=2)
     arg = parser.parse_args()
     if not arg.campaign.replace("-", "").isalnum():
         raise ValueError("invalid campaign id")
@@ -188,6 +190,7 @@ def main():
         except BlockingIOError:
             raise SystemExit("another observer round is active")
         record = initial_state(seeds, arg.campaign)
+        record["concurrency"] = arg.workers
         queue = load(STATE / "jobs.json", {})
         credential = (DASH / "relations/site/.snmp-community").read_text().rstrip("\r\n")
 
@@ -209,10 +212,12 @@ def main():
                 old = record["devices"][key]["sources"].get(platform, {})
                 if old.get("status") in ("ok", "failed", "timeout", "partial", "unsupported"):
                     continue
-                if allowed() < 30:
+                if allowed() < (145 if old.get("attempts", 0) else 30):
                     return
                 attempts = old.get("attempts", 0)
-                value = observe(queue, credential, seed, platform, record["startedAt"])
+                value = observe(
+                    queue, credential, seed, platform, record["startedAt"], retry=attempts > 0
+                )
                 state = value["status"]
                 # A yield is retried later; actual failures get one further permitted attempt.
                 trials = attempts + (state not in ("deferred",))
@@ -232,7 +237,7 @@ def main():
                 time.sleep(1)
 
         flush()
-        with ThreadPoolExecutor(max_workers=2) as pool:
+        with ThreadPoolExecutor(max_workers=arg.workers) as pool:
             while record["completed"] < len(seeds):
                 if allowed() < 65:
                     record["state"] = "waiting"
@@ -253,15 +258,38 @@ def main():
                 ]
                 if not ready:
                     break
-                # Prefer never-observed devices; retrying a difficult source must not starve the next batch.
-                ready.sort(
-                    key=lambda s: sum(
-                        v.get("attempts", 0) for v in record["devices"][s["key"]]["sources"].values()
+
+                # Finish the partner read first so a window yield does not create a long time gap.
+                def priority(seed):
+                    values = list(record["devices"][seed["key"]]["sources"].values())
+                    if any(v["status"] == "ok" for v in values):
+                        return (0, 0)
+                    retry = any(v["status"] == "retry" for v in values)
+                    return (2 if retry else 1, sum(v.get("attempts", 0) for v in values))
+
+                ready.sort(key=priority)
+                current_budget = allowed()
+                ready = [
+                    seed
+                    for seed in ready
+                    if any(
+                        value.get("status") not in ("ok", "failed", "timeout", "partial", "unsupported")
+                        and current_budget >= (145 if value.get("attempts", 0) else 30)
+                        for value in (
+                            record["devices"][seed["key"]]["sources"].get(p, {})
+                            for p in ("netdisco", "librenms")
+                        )
                     )
-                )
+                ]
+                if not ready:
+                    record["state"] = "waiting"
+                    time.sleep(4)
+                    record["waitSeconds"] += 4
+                    flush()
+                    continue
                 record["batches"] += 1
                 flush()
-                jobs = [pool.submit(do_one, s) for s in ready[:2]]
+                jobs = [pool.submit(do_one, s) for s in ready[: arg.workers]]
                 for f in as_completed(jobs):
                     f.result()
                 flush()

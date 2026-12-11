@@ -129,7 +129,7 @@ def execute(tag, container, args, limit, listed, secret, user, stdin=None):
     ]
     return dict(
         step=tag,
-        status="ok" if rc == 0 else ("timeout" if rc in (124, 137) else "failed"),
+        status="ok" if rc == 0 else ("timeout" if rc in (124, 137, 143) else "failed"),
         code=rc,
         at=begin,
         finished=now(),

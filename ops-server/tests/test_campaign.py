@@ -12,11 +12,73 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "providers"))
 
 @unittest.skipUnless(sys.platform.startswith("linux"), "Linux flock collector")
 class CampaignState(unittest.TestCase):
+    def test_saved_archive_does_not_change_with_live_summary(self):
+        import campaign_report as report
+        import hashlib
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            folder = root / "campaigns/case"
+            folder.mkdir(parents=True)
+            detail = {"schema": 1, "records": [{"id": "old"}]}
+            signature = hashlib.sha256(
+                json.dumps(detail, separators=(",", ":")).encode()
+            ).hexdigest()[:20]
+            path = "data/relations/providers/candidates-" + signature + ".json"
+            summary = {"detailPath": path, "counts": {"keys": 1}}
+            for name, value in (
+                ("result", {"id": "case", "after": 1}),
+                ("final-summary", summary),
+                ("final-records", detail),
+            ):
+                (folder / (name + ".json")).write_text(json.dumps(value))
+            with (
+                patch.object(report, "STATE", root),
+                patch.object(report, "DASH", root / "web"),
+            ):
+                report.save(
+                    root / "web/data/relations/provider-evidence.json",
+                    {"counts": {"keys": 999}},
+                )
+                report.build("case", publish_saved=True)
+                published = report.load(
+                    root / "web/data/relations/campaign-summary.json"
+                )
+                self.assertEqual(published["counts"]["keys"], 1)
+                self.assertEqual(report.load(root / "web" / path), detail)
+                self.assertEqual(
+                    report.load(root / "protected-snapshots.json"), [Path(path).name]
+                )
+                self.assertEqual(
+                    report.load(root / "web/data/relations/provider-evidence.json")[
+                        "counts"
+                    ]["keys"],
+                    999,
+                )
+
+    def test_archive_rejects_mismatched_snapshot(self):
+        import campaign_report as report
+
+        with (
+            tempfile.TemporaryDirectory() as td,
+            patch.object(report, "STATE", Path(td)),
+        ):
+            with self.assertRaises(ValueError):
+                report.publish_archive(
+                    Path(td),
+                    {"after": 1},
+                    {"detailPath": "wrong"},
+                    {"schema": 1, "records": [{"id": "x"}]},
+                )
+
     def test_resume_preserves_finished_sources_and_rejects_changed_targets(self):
         import campaign
 
         seeds = [{"key": "a"}, {"key": "b"}]
-        with tempfile.TemporaryDirectory() as td, patch.object(campaign, "STATE", Path(td)):
+        with (
+            tempfile.TemporaryDirectory() as td,
+            patch.object(campaign, "STATE", Path(td)),
+        ):
             initial = campaign.initial_state(
                 [dict(s, display=s["key"], managedId=s["key"]) for s in seeds], "case"
             )
@@ -25,7 +87,9 @@ class CampaignState(unittest.TestCase):
             initial["devices"]["a"]["sources"] = {"netdisco": {"status": "ok"}}
             (folder / "progress.json").write_text(json.dumps(initial))
             self.assertEqual(
-                campaign.initial_state(seeds, "case")["devices"]["a"]["sources"]["netdisco"]["status"],
+                campaign.initial_state(seeds, "case")["devices"]["a"]["sources"][
+                    "netdisco"
+                ]["status"],
                 "ok",
             )
             with self.assertRaises(ValueError):
@@ -46,7 +110,10 @@ class CampaignState(unittest.TestCase):
                 "x": dict(
                     display="LAB",
                     nativeId="a",
-                    sources={"netdisco": {"status": "ok"}, "librenms": {"status": "failed"}},
+                    sources={
+                        "netdisco": {"status": "ok"},
+                        "librenms": {"status": "failed"},
+                    },
                 )
             },
         )
@@ -67,8 +134,19 @@ class CampaignState(unittest.TestCase):
             def now(cls):
                 return cls.at
 
-        with patch.object(sample, "datetime", Clock), patch.object(sample, "locked", return_value=False):
-            for minute, second in ((0, 0), (0, 50), (3, 20), (3, 59), (30, 40), (33, 31), (59, 30)):
+        with (
+            patch.object(sample, "datetime", Clock),
+            patch.object(sample, "locked", return_value=False),
+        ):
+            for minute, second in (
+                (0, 0),
+                (0, 50),
+                (3, 20),
+                (3, 59),
+                (30, 40),
+                (33, 31),
+                (59, 30),
+            ):
                 Clock.at = datetime(2026, 1, 1, 12, minute, second)
                 self.assertLess(sample.budget(), 65)
             Clock.at = datetime(2026, 1, 1, 12, 6, 0)

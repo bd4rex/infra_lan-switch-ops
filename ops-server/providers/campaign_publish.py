@@ -2,10 +2,9 @@
 """Collect batch health and export completed source groups without further network polling."""
 
 from pathlib import Path
+import argparse
 import os, subprocess, time
 from sample import ROOT, STATE, DASH, load, now, save
-
-CAMPAIGN = STATE / "campaigns/full90-20261211"
 
 
 def current_metrics():
@@ -21,14 +20,24 @@ def current_metrics():
     )
 
 
-def run():
-    last = set()
+def run(campaign):
+    folder = STATE / "campaigns" / campaign
+    progress_path = folder / "progress.json"
+    initial = load(progress_path, {})
+    last = {
+        k
+        for k, d in initial.get("devices", {}).items()
+        if initial.get("recoveryKeys") and k not in initial["recoveryKeys"]
+    }
     last_export = 0
-    health = load(CAMPAIGN / "load-samples.json", [])
+    health = load(folder / "load-samples.json", [])
     while True:
-        progress = load(CAMPAIGN / "progress.json")
+        if not (folder / "progress.json").exists():
+            time.sleep(2)
+            continue
+        progress = load(folder / "progress.json")
         health.append(current_metrics())
-        save(CAMPAIGN / "load-samples.json", health)
+        save(folder / "load-samples.json", health)
         complete = {
             k
             for k, d in progress["devices"].items()
@@ -46,7 +55,13 @@ def run():
             keys = sorted(complete - last)
             if keys:
                 res = subprocess.run(
-                    ["python3", "-B", str(ROOT / "bin/export_evidence.py"), "--refresh", *keys],
+                    [
+                        "python3",
+                        "-B",
+                        str(ROOT / "bin/export_evidence.py"),
+                        "--refresh",
+                        *keys,
+                    ],
                     capture_output=True,
                     text=True,
                     timeout=420,
@@ -58,7 +73,9 @@ def run():
                 else:
                     print(
                         "export failure class",
-                        res.stderr.splitlines()[-1].split(":")[0] if res.stderr else "unknown",
+                        res.stderr.splitlines()[-1].split(":")[0]
+                        if res.stderr
+                        else "unknown",
                         flush=True,
                     )
         if progress["state"] == "complete":
@@ -67,4 +84,9 @@ def run():
 
 
 if __name__ == "__main__":
-    run()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--campaign", required=True)
+    args = parser.parse_args()
+    if not args.campaign.replace("-", "").isalnum():
+        raise ValueError("invalid campaign")
+    run(args.campaign)
