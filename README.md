@@ -10,6 +10,21 @@
 
 [服务器运行说明](ops-server/README.md)介绍基础巡检。[其他设备与连接关系](ops-server/RELATIONSHIPS.md)说明独立的低优先级发现任务、各协议的证据边界及 Netdisco / LibreNMS 的参考实现。登录内网看板后可从“其他设备 · 关联”查看设备上下层、接口、观测时间和方法。
 
+### 探测策略图
+
+按行查看发起方、协议与证据，按列查找设备。前四项已用于定时采集，其余可按管理网段和设备能力选用。点击图片可查看原图。
+
+[![校园网设备探测策略图，按发起方和协议对照八类设备](ops-server/assets/discovery-strategy.png)](ops-server/assets/discovery-strategy.png)
+
+<details>
+<summary>图中协议参考</summary>
+
+- [网桥端口与 VLAN 转发表（Q-BRIDGE-MIB）](https://datatracker.ietf.org/doc/html/rfc4363) · [PoE 供电侧状态](https://datatracker.ietf.org/doc/html/rfc3621)
+- [IPv4 ARP](https://datatracker.ietf.org/doc/html/rfc826) · [IPv6 邻居发现](https://datatracker.ietf.org/doc/html/rfc4861) · [DHCP 中继 Option 82](https://datatracker.ietf.org/doc/html/rfc3046)
+- [RADIUS 记账](https://datatracker.ietf.org/doc/html/rfc2866) · [DNS 服务发现](https://datatracker.ietf.org/doc/html/rfc6763) · [ONVIF 网络接口规范](https://www.onvif.org/profiles/specifications/)
+
+</details>
+
 ## 日常任务入口
 
 | 值班人员的问题 | 需要模型交付什么 | 练习 |
