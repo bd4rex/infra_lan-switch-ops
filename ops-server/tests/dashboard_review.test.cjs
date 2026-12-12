@@ -261,3 +261,30 @@ test("an empty initial draft recovers and the map follows device ID across a ren
   assert.equal(M.deviceLookup([{ n: "A", on: 1 }])("a", "A").on, 1);
   assert.equal(M.deviceLookup([{ n: "A" }, { n: "A" }])("a", "A"), null);
 });
+
+test("prefer a normal observation over a recovery average without mixing members", () => {
+  const fast = {
+    devices: nodes.map((n, i) => ({
+      seriesKey: n.id,
+      ports: [1, 2].map((j) => ({
+        key: "p" + j,
+        index: String(j),
+        oper: 1,
+        speedMbps: 1000,
+        at: now / 1000,
+        recovered: i === 0,
+        intervalSeconds: i === 0 ? 60 : 30,
+        rxBps: 100,
+        txBps: 200,
+      })),
+    })),
+  };
+  const es = [edge, { ...edge, id: "two", aPort: "p2", bPort: "p2" }];
+  const run = () => T.groups(nodes, es, telemetry, { now, fast })[0];
+  assert.equal(run().observerSide, "B");
+  fast.devices.pop();
+  assert.equal(run().period, 60);
+  assert.equal(run().recovered, true);
+  fast.devices[0].ports[0].recovered = false;
+  assert.equal(run().rapid, false);
+});

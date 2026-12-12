@@ -186,6 +186,7 @@
               txBps: recent.txBps,
               speedMbps: recent.speedMbps,
               intervalSeconds: recent.intervalSeconds,
+              recovered: !!recent.recovered,
             }
           : slow,
         slowFresh = !!d && !d.retained && M.fresh(d.seenAt, 20, options.now),
@@ -276,9 +277,16 @@
                 port: ep.slow,
                 at: ep.device.seenAt,
               }));
+          if (
+            rapid &&
+            new Set(samples.map((ep) => !!ep.port.recovered)).size > 1
+          )
+            continue;
           const score =
-            Number(complete(samples, "rxBps")) +
-            Number(complete(samples, "txBps"));
+            (Number(complete(samples, "rxBps")) +
+              Number(complete(samples, "txBps"))) *
+              2 -
+            (rapid && samples[0]?.port.recovered ? 1 : 0);
           if (score > best) {
             side = key;
             observers = samples;
@@ -291,7 +299,10 @@
       g.observerSide = side;
       g.rapid = Boolean(observers[0]?.rapid);
       g.inferred = g.members.some((m) => m.raw.inferred);
-      g.period = g.rapid ? 30 : 600;
+      g.period = g.rapid
+        ? Math.round(observers[0]?.port.intervalSeconds || 30)
+        : 600;
+      g.recovered = Boolean(g.rapid && observers[0]?.port.recovered);
       const total = (field) =>
         complete(observers, field)
           ? observers.reduce((sum, ep) => sum + ep.port[field], 0)

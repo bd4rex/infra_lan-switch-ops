@@ -49,12 +49,34 @@ def derive(meta, values, boot, stamp, prev):
     current=dict(inOctets=rx,outOctets=tx,discontinuity=discontinuity,oper=status,
                  speedMbps=speed or None,uptime=boot,stamp=stamp,index=meta['index'],key=meta['seriesKey'])
     seconds=stamp-prev['stamp'] if prev else None
-    if (not prev or not 10<=seconds<=50 or prev.get('oper')!=1 or status!=1 or
+    # Compare two real, monotone 64-bit readings across at most one explicitly missed batch.
+    # This never creates an observation for the missing time or a link-state transition.
+    recovered=bool(prev and prev.get('missed') and prev.get('admin')==1 and meta.get('admin')==1
+                   and prev.get('key')==meta['seriesKey'] and prev.get('index')==meta['index']
+                   and prev.get('discontinuity')==discontinuity and 40<=seconds<=80)
+    if (not prev or (prev.get('missed') and not recovered) or not 10<=seconds<=(80 if recovered else 50)
+        or prev.get('oper')!=1 or status!=1 or
         prev.get('speedMbps')!=speed or not speed or boot<=prev['uptime'] or
         abs(boot-prev['uptime']-seconds)>5):
         prev=None
     interface_rates(prev,current,seconds)
+    current['recovered']=bool(recovered and current['rxBps'] is not None and current['txBps'] is not None)
+    if recovered and not current['recovered']:
+        current['rxBps']=current['txBps']=None
     return current
+
+
+def saved_counters(state,previous,jobs):
+    # Private counter anchors only. Never publish a retained sample as fresh.
+    out={dev:dict(rows) for dev,rows in state.items()}
+    for _,_,dev,ports in jobs:
+        for p in ports:
+            k=p['seriesKey']
+            old=previous.get(dev,{}).get(k)
+            if (k not in out[dev] and old and not old.get('missed') and old.get('oper')==1
+                    and old.get('admin')==1 and old.get('discontinuity') is not None):
+                out[dev][k]=dict(old, missed=True)
+    return out
 
 
 def read_device(target,credential,last,deadline,progress=None):
@@ -144,17 +166,18 @@ def run():
             points=[]
             for key,p in rows.items():
                 at=round(p['stamp'])
-                points.append(dict(at=at,**{k:p[k] for k in ('index','key','oper','admin','speedMbps','rxBps','txBps','intervalSeconds')}))
+                points.append(dict(at=at,**{k:p[k] for k in ('index','key','oper','admin','speedMbps','rxBps','txBps','intervalSeconds','recovered')}))
                 rates=[round(p[k]) if p[k] is not None else None for k in ('rxBps','txBps')]
                 samples.append(('uplink',device,key,at,[*rates,p['oper'],p['speedMbps'],p['intervalSeconds']]))
             tried=counts[ident]['attempted']
             devices.append(dict(id=ident,seriesKey=device,expected=count,retries=retries,ports=points,
                                 failed=tried-len(points),skipped=count-tried))
         free=shutil.disk_usage(root).free
-        publish(root/'fast-state.json',state,0o600)
+        publish(root/'fast-state.json',saved_counters(state,last,jobs),0o600)
         valid=sum(s[4][0] is not None and s[4][1] is not None for s in samples)
         status=dict(generatedAt=now(),period=30,expected=expected,read=len(samples),valid=valid,
                     freeGiB=round(free/2**30,2),devices=devices,
+                    recovered=sum(p['recovered'] for d in devices for p in d['ports']),
                     failed=sum(d['failed'] for d in devices),skipped=sum(d['skipped'] for d in devices))
         publish(root/'fast.json',status,0o600)
         if free>5*2**30 and samples:

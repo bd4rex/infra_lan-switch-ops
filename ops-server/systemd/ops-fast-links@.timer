@@ -1,10 +1,10 @@
 [Unit]
 Description=Read backbone counters twice a minute (%i)
 [Timer]
-# Keep 120 polls per hour. Avoid the recurring :07:54 stall; use 40/25/25s across this boundary.
+# 120 polls per hour. Bracket the observed 07:54 through 08:11 stall.
 OnCalendar=*-*-* *:00..06,09..59:24,54
-OnCalendar=*-*-* *:07:24
-OnCalendar=*-*-* *:08:04,29,54
+OnCalendar=*-*-* *:07:19,41
+OnCalendar=*-*-* *:08:26,54
 AccuracySec=1s
 Persistent=false
 Unit=ops-fast-links@%i.service

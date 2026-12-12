@@ -916,7 +916,9 @@ async function openDevice(name, show = true) {
         utilization,
         intervalSeconds: v.intervalSeconds,
         rateReason:
-          "流量取自 30 秒采样 · " +
+          (v.recovered ? "跨一次缺测，按实际间隔平均 · " : "主干快采 · ") +
+          Number(v.intervalSeconds || 0).toFixed(1) +
+          " 秒 · " +
           new Date(v.at * 1000).toLocaleTimeString("zh-CN", {
             timeZone: "Asia/Shanghai",
             hour12: false,
@@ -973,7 +975,7 @@ async function openDevice(name, show = true) {
         )
         .map(
           (p) =>
-            `<tr><td class="mono"><button class="link-button" data-port="${esc(p.index)}">${esc(p.name)}</button><small>${esc(p.alias)}</small>${powered.has(p.index) ? '<a href="power.html?device=' + encodeURIComponent(d.id) + "&port=" + encodeURIComponent(p.index) + '">PoE ' + (detailedNow && Number.isFinite(powered.get(p.index).watts) ? powered.get(p.index).watts.toFixed(2) + " W" : "待核") + " →</a>" : ""}</td><td>${!detailedNow && !p.rapid ? badge("状态待核", "warning") : badge(p.oper === 1 ? "连接" : p.oper === 2 ? "断开" : "未知", p.oper === 1 ? "good" : "muted")}<small>${num(p.speedMbps)} Mbps · ${p.admin === 1 ? "已启用" : p.admin === 2 ? "已禁用" : "启用状态未知"}</small></td><td class="mono">${detailedNow || p.rapid ? rate(p.rxBps) : "—"}${p.rapid ? " · 30秒" : ""}<small>TX ${detailedNow || p.rapid ? rate(p.txBps) : "—"}</small></td><td>${num(p.deltaInErrors)} / ${num(p.deltaOutErrors)}<small>丢弃 ${num(p.deltaInDiscards)} / ${num(p.deltaOutDiscards)} · ${esc(p.rateReason || "")}</small></td></tr>`,
+            `<tr><td class="mono"><button class="link-button" data-port="${esc(p.index)}">${esc(p.name)}</button><small>${esc(p.alias)}</small>${powered.has(p.index) ? '<a href="power.html?device=' + encodeURIComponent(d.id) + "&port=" + encodeURIComponent(p.index) + '">PoE ' + (detailedNow && Number.isFinite(powered.get(p.index).watts) ? powered.get(p.index).watts.toFixed(2) + " W" : "待核") + " →</a>" : ""}</td><td>${!detailedNow && !p.rapid ? badge("状态待核", "warning") : badge(p.oper === 1 ? "连接" : p.oper === 2 ? "断开" : "未知", p.oper === 1 ? "good" : "muted")}<small>${num(p.speedMbps)} Mbps · ${p.admin === 1 ? "已启用" : p.admin === 2 ? "已禁用" : "启用状态未知"}</small></td><td class="mono">${detailedNow || p.rapid ? rate(p.rxBps) : "—"}${p.rapid && p.intervalSeconds ? " · " + Math.round(p.intervalSeconds) + "秒" : ""}<small>TX ${detailedNow || p.rapid ? rate(p.txBps) : "—"}</small></td><td>${num(p.deltaInErrors)} / ${num(p.deltaOutErrors)}<small>丢弃 ${num(p.deltaInDiscards)} / ${num(p.deltaOutDiscards)} · ${esc(p.rateReason || "")}</small></td></tr>`,
         )
         .join("") ||
       '<tr><td colspan="4" class="empty">没有符合条件的有效端口样本。</td></tr>';

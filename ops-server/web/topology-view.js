@@ -445,7 +445,7 @@
     $("mapLegend").textContent =
       (layoutKey() === "backbone" ? "点汇聚看下挂 · " : "") +
       (fastCount
-        ? "30 秒流量 " +
+        ? "30 秒快采 " +
           fastCount +
           "/" +
           shownGroups.length +
@@ -463,6 +463,9 @@
       $("mapLegend").textContent +=
         " · 快采未取得 " + fast.failed + " 口，未尝试 " + fast.skipped + " 口";
     }
+    if (fast?.recovered && M.fresh(fast.generatedAt, 1.25))
+      $("mapLegend").textContent +=
+        " · " + fast.recovered + " 口跨缺测按实测间隔平均";
     renderLinks();
     const physical = shownGroups.reduce(
       (n, g) => n + (g.inferred ? 0 : g.count),
@@ -542,7 +545,9 @@
             label +
             "</td><td>" +
             esc(g.spec) +
-            (g.rapid ? " · 30秒" : " · 10分") +
+            (g.rapid
+              ? " · " + g.period + "秒" + (g.recovered ? "跨缺测" : "")
+              : " · 10分") +
             "</td>" +
             rate(g.forwardLabel) +
             rate(g.reverseLabel) +

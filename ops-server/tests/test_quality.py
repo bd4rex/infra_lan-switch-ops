@@ -58,7 +58,7 @@ class Quality(unittest.TestCase):
 
     def test_balanced_timer_has_no_artificial_gap(self):
         at=self.now-90
-        for t in (at,at+40,at+65,at+90):
+        for t in (at,at+22,at+67,at+90):
             q.store(self.db,'fast',t,3,3,0.2)
         self.assertEqual(self.feed()['sources'][0]['rate'],100)
 
@@ -146,10 +146,11 @@ class Quality(unittest.TestCase):
         slots.sort()
         self.assertEqual(len(set(slots)),120)
         self.assertNotIn(7*60+54,slots)
+        self.assertFalse(any(7*60+45<=s<=8*60+20 for s in slots))
         self.assertEqual(len(slots),120)
         delays=[b-a for a,b in zip(slots,slots[1:]+[slots[0]+3600])]
-        self.assertGreaterEqual(min(delays),25)
-        self.assertLessEqual(max(delays),40)
+        self.assertGreaterEqual(min(delays),22)
+        self.assertLessEqual(max(delays),45)
         self.assertEqual(sum(delays),3600)
 
     def test_link_state_survives_recovery_and_stale_peer_not_invented(self):
@@ -181,3 +182,25 @@ class Quality(unittest.TestCase):
                 self.assertEqual(stats['links'],[])
                 self.assertEqual(next(v for v in stats['sources'] if v['key']=='access')['skipped'],1)
             finally:db.close()
+
+    @unittest.skipUnless(sys.platform.startswith('linux'),'requires Linux collector')
+    def test_one_missing_poll_preserves_only_verified_counter_anchor(self):
+        import fast_links as f
+        p=dict(seriesKey='p',name='P',index='1',admin=1)
+        last=dict(p=f.derive(p,[100,200,0,1,b'P',1000],500,10,None))
+        last['p']['admin']=1
+        jobs=[('192.0.2.1','D','d',[p])]
+        current={'d':{}}
+        cached=f.saved_counters(current,{'d':last},jobs)
+        self.assertEqual(current['d'],{})
+        anchor=cached['d']['p']
+        self.assertTrue(anchor['missed'])
+        self.assertEqual(f.saved_counters(current,cached,jobs),{'d':{}})
+        ok=f.derive(p,[850,1700,0,1,b'P',1000],560,70,anchor)
+        self.assertEqual((ok['recovered'],ok['rxBps'],ok['txBps'],ok['intervalSeconds']),(True,100,200,60))
+        for state in [dict(anchor,admin=2),dict(anchor,key='other'),dict(anchor,discontinuity=3),dict(anchor,uptime=60)]:
+            v=f.derive(p,[850,1700,0,1,b'P',1000],560,70,state)
+            self.assertEqual((v['recovered'],v['rxBps']),(False,None))
+        rollback=f.derive(p,[1,1700,0,1,b'P',1000],560,70,anchor)
+        self.assertEqual((rollback['recovered'],rollback['rxBps'],rollback['txBps']),(False,None,None))
+        self.assertIsNone(q.transition('fast','dev','S','dev','p','P',anchor,dict(ok,admin=1,oper=2)))

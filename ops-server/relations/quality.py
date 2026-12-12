@@ -41,7 +41,7 @@ def receipt(ident,name,status='ok',elapsed=None,reason='',failed=0,skipped=0,ret
 
 def transition(source,ident,name,device,key,label,old,new,legacy=False):
     # A missing poll, admin change, replacement or device restart breaks continuity.
-    if not old or not new or not key or not device:
+    if not old or not new or not key or not device or old.get('missed'):
         return None
     at=epoch(new.get('stamp'))
     elapsed=at-epoch(old.get('stamp'))
@@ -167,6 +167,9 @@ def fast_run(root,inventory,last,state,counts,registered_devices,elapsed,lowspac
         expected+=n
         missed=n-len(current)
         reason=' · '.join(stats.get('errors',[]))
+        recovered=sum(bool(p.get('recovered')) for p in current.values())
+        if recovered:
+            reason+=' · '+str(recovered)+' 口跨一次缺测，按两次实读间隔计算平均速率'
         if tried<n:
             reason+=' · 截止前未尝试 '+str(n-tried)+' 口'
         rows.append(receipt(ident,name,'partial' if missed else 'ok',stats.get('elapsedMs'),

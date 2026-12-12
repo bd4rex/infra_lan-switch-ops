@@ -19,13 +19,16 @@ def source_summary(key, samples, start, end, warning=None):
         bucket(r['at'])[{'ok':'good','partial':'bad','skipped':'skipped'}[r['disposition']]]+=1
     missing=0
     for a,b in zip(samples,samples[1:]):
-        for i in range(1,max(1,round((b['at']-a['at'])/period))):
+        gap=b['at']-a['at']
+        if key=='fast' and gap<=50:
+            continue
+        for i in range(1,max(1,round(gap/period))):
             bucket(a['at']+period*i)['bad']+=1
             missing+=1
     if last:
         # Grace period for oneshot jobs still collecting. Never backfill a missing slot as "down".
         due=last['at']+period
-        while due+period*.6 < end:
+        while due+(21 if key=='fast' else period*.6) < end:
             missing+=1
             bucket(due)['bad']+=1
             due+=period

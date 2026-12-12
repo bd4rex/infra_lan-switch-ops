@@ -338,7 +338,9 @@
         g.aNode.name + " → " + g.bNode.name + "  " + g.forwardLabel,
         g.bNode.name + " → " + g.aNode.name + "  " + g.reverseLabel,
         g.spec,
-        g.rapid ? "30 秒采样" : "10 分钟采样",
+        g.rapid
+          ? g.period + " 秒实测" + (g.recovered ? " · 跨一次缺测" : "")
+          : "10 分钟采样",
       ];
       if (count > 1)
         desc.unshift(g.members[0].edge.aPort + " ↔ " + g.members[0].edge.bPort);
@@ -347,7 +349,9 @@
       const spec = el(
         "span",
         "map-spec",
-        (count > 1 ? String(index + 1) + " · " : "") + g.spec,
+        (count > 1 ? String(index + 1) + " · " : "") +
+          g.spec +
+          (g.recovered ? " · " + g.period + "秒" : ""),
       );
       if (g.status === "partial")
         spec.textContent += " · " + g.up + "/" + g.count + " 在线";
