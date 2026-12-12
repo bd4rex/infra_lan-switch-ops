@@ -1,9 +1,9 @@
 [Unit]
 Description=Read backbone counters twice a minute (%i)
 [Timer]
-# 120 polls per hour. Bracket the observed 07:54 through 08:11 stall.
+# 120 polls per hour. Bracket the observed 07:41 through 08:11 stall.
 OnCalendar=*-*-* *:00..06,09..59:24,54
-OnCalendar=*-*-* *:07:19,41
+OnCalendar=*-*-* *:07:12,30
 OnCalendar=*-*-* *:08:26,54
 AccuracySec=1s
 Persistent=false

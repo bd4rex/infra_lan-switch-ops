@@ -23,7 +23,17 @@
     const samples = [];
     for (const point of points) {
       const previous = samples.at(-1);
-      if (previous && point.at - previous.at > period * 1.6)
+      const scheduled =
+        previous &&
+        period === 30 &&
+        previous.at % 3600 >= 449 &&
+        previous.at % 3600 <= 459 &&
+        point.at % 3600 >= 505 &&
+        point.at % 3600 <= 515 &&
+        point.at - previous.at <= 65 &&
+        Number.isFinite(point.seconds) &&
+        Math.abs(point.at - previous.at - point.seconds) < 2;
+      if (previous && !scheduled && point.at - previous.at > period * 1.6)
         samples.push({
           at: previous.at + 1,
           rx: null,

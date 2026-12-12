@@ -2,7 +2,7 @@
 from collections import defaultdict
 import json
 import sqlite3
-from quality import PERIOD, TITLES, epoch
+from quality import PERIOD, TITLES, epoch, scheduled_span
 
 
 def source_summary(key, samples, start, end, warning=None):
@@ -20,7 +20,7 @@ def source_summary(key, samples, start, end, warning=None):
     missing=0
     for a,b in zip(samples,samples[1:]):
         gap=b['at']-a['at']
-        if key=='fast' and gap<=50:
+        if key=='fast' and (gap<=50 or scheduled_span(a['at'],b['at'])):
             continue
         for i in range(1,max(1,round(gap/period))):
             bucket(a['at']+period*i)['bad']+=1
@@ -28,6 +28,8 @@ def source_summary(key, samples, start, end, warning=None):
     if last:
         # Grace period for oneshot jobs still collecting. Never backfill a missing slot as "down".
         due=last['at']+period
+        if key=='fast' and 449<=last['at']%3600<=459:
+            due=last['at']//3600*3600+506
         while due+(21 if key=='fast' else period*.6) < end:
             missing+=1
             bucket(due)['bad']+=1

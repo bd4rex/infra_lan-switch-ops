@@ -146,11 +146,11 @@ class Quality(unittest.TestCase):
         slots.sort()
         self.assertEqual(len(set(slots)),120)
         self.assertNotIn(7*60+54,slots)
-        self.assertFalse(any(7*60+45<=s<=8*60+20 for s in slots))
+        self.assertFalse(any(7*60+40<=s<=8*60+20 for s in slots))
         self.assertEqual(len(slots),120)
         delays=[b-a for a,b in zip(slots,slots[1:]+[slots[0]+3600])]
-        self.assertGreaterEqual(min(delays),22)
-        self.assertLessEqual(max(delays),45)
+        self.assertGreaterEqual(min(delays),18)
+        self.assertLessEqual(max(delays),56)
         self.assertEqual(sum(delays),3600)
 
     def test_link_state_survives_recovery_and_stale_peer_not_invented(self):
@@ -204,3 +204,19 @@ class Quality(unittest.TestCase):
         rollback=f.derive(p,[1,1700,0,1,b'P',1000],560,70,anchor)
         self.assertEqual((rollback['recovered'],rollback['rxBps'],rollback['txBps']),(False,None,None))
         self.assertIsNone(q.transition('fast','dev','S','dev','p','P',anchor,dict(ok,admin=1,oper=2)))
+
+    @unittest.skipUnless(sys.platform.startswith('linux'),'requires Linux collector')
+    def test_real_timer_window_preserves_measurement_and_rejects_ordinary_gap(self):
+        import fast_links as f
+        p=dict(seriesKey="p",index="1",name="GE1",admin=1)
+        t=self.now//3600*3600+450
+        before=f.derive(p,[100,110,0,1,b'GE1',1000],400,t,None)
+        after=f.derive(p,[800,810,0,1,b'GE1',1000],456,t+56,before)
+        self.assertEqual((after['intervalSeconds'],after['rxBps'],after['recovered']),(56,100,False))
+        self.assertIsNone(f.derive(p,[800,810,0,1,b'GE1',1000],456,t+956,dict(before,stamp=t+900))['rxBps'])
+        self.assertIsNone(f.derive(p,[800,810,1,1,b'GE1',1000],456,t+56,before)['rxBps'])
+        times=[t-36,t-18,t,t+56,t+84]
+        runs=[dict(at=i+3,disposition='ok') for i in times]
+        self.assertEqual(view.source_summary('fast',runs,t-3600,t+90)['missing'],0)
+        self.assertFalse(q.scheduled_span(t-30,t+56))
+        self.assertFalse(q.scheduled_span(t,t+86))

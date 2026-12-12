@@ -54,7 +54,8 @@ def derive(meta, values, boot, stamp, prev):
     recovered=bool(prev and prev.get('missed') and prev.get('admin')==1 and meta.get('admin')==1
                    and prev.get('key')==meta['seriesKey'] and prev.get('index')==meta['index']
                    and prev.get('discontinuity')==discontinuity and 40<=seconds<=80)
-    if (not prev or (prev.get('missed') and not recovered) or not 10<=seconds<=(80 if recovered else 50)
+    planned=prev and not prev.get('missed') and quality.scheduled_span(prev['stamp'],stamp)
+    if (not prev or (prev.get('missed') and not recovered) or not 10<=seconds<=(80 if recovered else 65 if planned else 50)
         or prev.get('oper')!=1 or status!=1 or
         prev.get('speedMbps')!=speed or not speed or boot<=prev['uptime'] or
         abs(boot-prev['uptime']-seconds)>5):

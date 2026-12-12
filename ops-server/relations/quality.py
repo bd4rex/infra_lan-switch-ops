@@ -39,13 +39,21 @@ def receipt(ident,name,status='ok',elapsed=None,reason='',failed=0,skipped=0,ret
     return (ident,name,status,elapsed,str(reason)[:350],failed,skipped,retries)
 
 
+def scheduled_span(before,after):
+    # Only extend the normal comparison for the planned 07:30 -> 08:26 pair.
+    # Permit the 8s collector budget and 1s timer tolerance at either endpoint.
+    return (before is not None and after is not None and 0<after-before<=65
+            and 449<=before%3600<=459 and 505<=after%3600<=515)
+
+
 def transition(source,ident,name,device,key,label,old,new,legacy=False):
     # A missing poll, admin change, replacement or device restart breaks continuity.
     if not old or not new or not key or not device or old.get('missed'):
         return None
     at=epoch(new.get('stamp'))
     elapsed=at-epoch(old.get('stamp'))
-    if not 0<elapsed<=(50 if source=='fast' else 900):
+    planned=source=='fast' and not legacy and scheduled_span(epoch(old.get('stamp')),at)
+    if not planned and not 0<elapsed<=(50 if source=='fast' else 900):
         return None
     if not legacy and (old.get('admin')!=1 or new.get('admin')!=1):
         return None
