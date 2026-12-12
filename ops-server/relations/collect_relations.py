@@ -11,7 +11,7 @@ from pathlib import Path
 import tempfile
 import time
 
-from evidence import endpoint, fdb, gateway_arp, lldp, managed_id, scoped_macs
+from evidence import gateway_networks, endpoint, fdb, gateway_arp, lldp, managed_id, scoped_macs
 from snmp_read import Reader, ReadError
 from topology import compose, stamp_section
 
@@ -100,8 +100,17 @@ def snapshot(cfg, start, end, cache):
         except (ReadError,OSError):return dict(status="unavailable")
     def poll_gateway(d):
         if not available() or d["n"] in failed:return dict(status="deferred",matches=[])
-        try:return dict(gateway_arp(agent(d),{l["ip"] for l in leaves if l.get("scope","default")==d.get("scope","default")}),readAt=now())
-        except (ReadError,OSError):return dict(status="unavailable",matches=[])
+        reader=agent(d)
+        try:
+            arp=gateway_arp(reader,{l["ip"] for l in leaves if l.get("scope","default")==d.get("scope","default")})
+            arp['readAt']=now()
+        except (ReadError,OSError):
+            arp=dict(status="unavailable",matches=[])
+        try:
+            arp["networks"]=dict(gateway_networks(reader),at=now())
+        except (ReadError,OSError):
+            arp["networks"]=dict(status="unavailable",rows=[])
+        return arp
     gwset=set(cfg.get("gateways",[]))
     gateways=[d for d in infra if d["ip"] in gwset] if gwset else [d for d in infra if "核心" in d.get("role","")]
     if gwset-{d["ip"] for d in infra}:raise ValueError("网关不在已登记的基础目标清单")
@@ -111,7 +120,9 @@ def snapshot(cfg, start, end, cache):
         rows={};gsummary=[]
         for d,a in zip(gateways,arps):
             rows.setdefault(d.get("scope","default"),[]).extend(dict(e,gateway=d["n"]) for e in a["matches"])
-            gsummary.append(dict(name=d["n"],status=a["status"],matched=len(a["matches"]),at=a.get("readAt",start)))
+            gsummary.append(dict(name=d["n"],id=managed_id(d),scope=d.get('scope','default'),
+                                 status=a["status"],matched=len(a["matches"]),at=a.get("readAt",start),
+                                 networks=a.get('networks',{'status':'deferred','rows':[]})))
         macs,conflicts=scoped_macs(leaves,hosts,rows)
         def poll_switch(d):
             partial=dict(status="deferred")
@@ -120,7 +131,9 @@ def snapshot(cfg, start, end, cache):
             try:nbr=dict(lldp(reader),readAt=now())
             except (ReadError,OSError):nbr=dict(status="unavailable")
             if not available():return nbr,partial
-            try:table=dict(fdb(reader,macs,d.get("scope","default")),readAt=now())
+            if str(d.get("model","")).upper().startswith(("S5110","S5024")):
+                reader.timeout=2.6
+            try:table=dict(fdb(reader,macs,d.get("scope","default"),d.get("model","")),readAt=now())
             except (ReadError,OSError):table=dict(status="unavailable")
             return nbr,table
         facts=list(pool.map(poll_switch,infra))

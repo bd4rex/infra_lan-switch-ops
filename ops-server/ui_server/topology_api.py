@@ -7,6 +7,7 @@ import hashlib
 import hmac
 import json
 import math
+import re
 from contextlib import closing
 import os
 import tempfile
@@ -22,7 +23,7 @@ METRICS_DB = Path(os.environ.get('OPS_METRICS_DB', '/srv/ops-dashboard/relations
 
 
 DATA = Path(os.environ.get('OPS_DATA_DIR','/srv/ops-dashboard/data'))
-FEEDS = ('index','events','health','rollup','telemetry','wireless','relations/other-devices',
+FEEDS = ('index','latest','events','health','rollup','telemetry','wireless','relations/other-devices',
          'relations/provider-evidence','relations/endpoint-search','relations/campaign-summary')
 _CACHE = {}
 _CACHE_LOCK = threading.Lock()
@@ -40,6 +41,7 @@ def versions():
     result={'data/'+key+'.json':version(DATA/(key+'.json')) for key in FEEDS}
     result['api/topology']=version(ROOT/'current.json')
     result['api/summary']=result['data/telemetry.json']
+    result['api/coverage']=result['api/summary']
     return result
 
 
@@ -64,6 +66,74 @@ def telemetry(ident=None):
                 summary.append(item)
             _CACHE.update(version=tag,devices=devices,summary=dict(data,devices=summary))
         return _CACHE['summary'] if ident is None else _CACHE['devices'].get(ident)
+
+
+def controller_temperature(values):
+    value=values.get('wlsxSysExtInternalTemparature')
+    if not isinstance(value,str):
+        return None
+    m=re.fullmatch(r'\s*(\d+(?:\.\d+)?)\s+degrees?\s+Celsius(?:\s+\([^()]+\))?\s*',value,re.I)
+    if m and 0<float(m[1])<160:
+        return float(m[1])
+    return None
+
+
+def coverage():
+    """Project counts and quality only, without per-client or serial number data."""
+    summary=telemetry()
+    result=[]
+    for d in summary['devices']:
+        row={k:d.get(k) for k in ('name','id','model','role','kind','status','seenAt','retained','coverage')}
+        full=telemetry(d['id'])
+        if not full or full.get('seenAt')!=row['seenAt']:
+            raise ValueError('snapshot changed')
+        sections={'interfaces':full.get('interfaces',{}),**full.get('tables',{})}
+        tables={}
+        for name,table in sections.items():
+            counts={}
+            for raw in table.get('rows',[]):
+                for key,val in raw.get('values',raw).items():
+                    if (key not in table.get('quality',{}) or val is None or
+                        key in raw.get('unusable',{}) or (isinstance(val,str) and not val.strip())):
+                        continue
+                    counts[key]=counts.get(key,0)+1
+            tables[name]={'status':table.get('status'),'rows':len(table.get('rows',[])),
+                          'quality':table.get('quality',{}),'fields':counts}
+        row['tables']=tables
+        row['alerts']=full.get('alerts',[])
+        row['ports']=len(full.get('interfaces',{}).get('rows',[]))
+        row['connected']=sum(p.get('oper')==1 for p in full.get('interfaces',{}).get('rows',[]))
+        row['optics']=[]
+        ports={p['index']:p for p in full.get('interfaces',{}).get('rows',[])}
+        for key,rx,tx,factor in [('hh3cTransceiverInfoEntry','hh3cTransceiverCurRXPower','hh3cTransceiverCurTXPower',100),
+                                 ('hpicfXcvrInfoEntry','hpicfXcvrRxPower','hpicfXcvrTxPower',1000)]:
+            for mod in full.get('tables',{}).get(key,{}).get('rows',[]):
+                v=mod['values']
+                def power(field):
+                    n=v.get(field)
+                    return n/factor if type(n) is int and abs(n)<2147483647 and n!=-99999999 and field not in mod.get('unusable',{}) else None
+                lo,hi=power('hh3cTransceiverMinRXPower'),power('hh3cTransceiverMaxRXPower')
+                valid=lo is not None and hi is not None and lo<hi
+                port=ports.get(mod['index'],{})
+                row['optics'].append(dict(index=mod['index'],port=port.get('name'),oper=port.get('oper'),rx=power(rx),tx=power(tx),
+                    lower=lo if valid else None,upper=hi if valid else None))
+        row['unread']=full.get('unread',[])
+        row['temperatureCount']=sum(1 for t in sections.values() for sample in t.get('rows',[]) if sample.get('celsius') or
+            any(type(v) in (int,float) and 0<v<160 for k,v in sample.get('values',{}).items()
+                if k in ('hh3cEntityExtTemperature','hpSystemAirCurrentTemp','wlsxSysExtInternalTemparature')))
+        for tbl in full.get('tables',{}).values():
+            for sample in tbl['rows']:
+                if controller_temperature(sample.get('values',{})) is not None:
+                    row['temperatureCount']+=1
+        row['memoryCount']=sum(1 for t in sections.values() for sample in t.get('rows',[]) if
+            any(type(v) in (int,float) and 0<=v<=100 for k,v in sample.get('values',{}).items()
+                if k in ('hh3cEntityExtMemUsage','wlsxSysExtMemoryUsedPercent')))
+        for sample in full.get('tables',{}).get('hpLocalMemEntry',{}).get('rows',[]):
+            v=sample['values']
+            if (v.get('hpLocalMemTotalBytes') or 0)>0 and 0<=v.get('hpLocalMemFreeBytes',-1)<=v['hpLocalMemTotalBytes']:
+                row['memoryCount']+=1
+        result.append(row)
+    return {'generatedAt':summary['generatedAt'],'devices':result}
 
 
 def query_series(con,kind,device,port,hours):
@@ -200,6 +270,11 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path=='/api/versions':
             return self.reply(200,versions())
+        if self.path=='/api/coverage':
+            try:
+                return self.reply(200,coverage())
+            except (OSError,ValueError,KeyError,TypeError):
+                return self.reply(503,{'error':'详细采集覆盖暂不可用'})
         if self.path=='/api/summary' or self.path.startswith('/api/device?'):
             ident=None if self.path=='/api/summary' else parse_qs(urlparse(self.path).query).get('id',[''])[0]
             try:

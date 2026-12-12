@@ -8,6 +8,9 @@
 - `other-devices.html`：统一终端定位。支持名称、IP、不同分隔符的 MAC、已有位置、AP、SSID、VLAN 和端口线索。并列呈现登记设备、交换机地址记录、无线 AP 和终端关联。
 - `wireless.html`：控制器 → AP → 射频 → 终端。保留 AP 离线/缺测记录，显示独立观测时间。AP 可下钻到射频、关联终端和已保存的负载历史。
 - `provider-evidence.html`：继续核对原有 Netdisco / LibreNMS 来源回执，不改变既有批量发现和轮转任务。
+- `network.html#logical` 按管理域和 VLAN 关联三层接口、网段、交换机映射、SSID 和当前终端证据。输入 IPv4 可按掩码查找匹配网段。仅含地址的三层接口是候选网关，实际默认网关仍需终端或 DHCP 配置确认。
+- `network.html#assets` 单独汇总设备、控制器、外设与 AP，按登记区域、用途、型号和角色过滤，保留拓扑展示名与登记名的关联。
+- `network.html#coverage` 从只读 `/api/coverage` 读取按字段统计的回执，按型号列出 CPU、内存、温度、光模块、PoE 等有有效返回的设备数。光功率只核对接口运行中且模块参考上下限有效的记录。接口无效值、空表和默认桥接证据分开呈现。
 - `inventory.html`：明确标为历史资产台账；其中状态、累计计数与拓扑示意不冒充当前状态。
 
 所有页面共用 `shell.css`、`shell.js` 和 `compact.css`。默认使用浅灰背景、白色面板和青绿色导航，也可切换深色。左侧导航支持折叠，宽屏和小屏分别保留偏好，移动设备通过菜单按需展开。图表库 Chart.js 与官方设备图标随站点发布。
@@ -39,7 +42,7 @@
 `relations/collect_metrics.py` 使用现有关系采集配置的已登记对象与本机只读凭据，不扩展扫描网段。只执行 SNMP GET / GETBULK / GETNEXT。
 
 - 每十分钟的第 1 分 30 秒错峰开始，四个并发读取器，常规读取预算最多 235 秒，并受下一轮基础巡检前的让行窗口约束。
-- 单设备通常最多 30 秒，两台 AC 最多 85 秒。较旧/尚无详细数据的设备优先；部分表项保留质量标记，不能把缺测解释为零。
+- 单设备通常最多 30 秒，大型 S5500V3 最多 65 秒，两台 AC 最多 85 秒。较旧/尚无详细数据的设备优先；部分表项保留质量标记，不能把缺测解释为零。
 - 既有基础采集器、crontab、发现调度及外部观察服务均保持各自职责。
 - 端口读取 IF-MIB / IF-X：名称、备注、启用/连接状态、带宽、64 位字节和报文计数、广播/组播、错误/丢弃、计数中断时间。
 - ENTITY-MIB 提供实体名称、型号、软硬件版本与序列号。厂商表补充 CPU、内存、温度、电源/风扇、PoE、光模块、聚合、堆叠与以太网细分错误；具体支持情况以每个表/字段回执为准。
@@ -71,7 +74,7 @@ OID 来自部署中现有 LibreNMS 厂商 MIB，由 Net-SNMP 解析为数字 OID
 
 ```sh
 python3 -m unittest discover -s ops-server/tests -v
-node --test ops-server/tests/ops_model.test.cjs ops-server/tests/topology_data.test.cjs
+node --test ops-server/tests/ops_model.test.cjs ops-server/tests/topology_data.test.cjs ops-server/tests/network_model.test.cjs
 ```
 
 验证包括计数重置/回绕、64 位计数精度、过期数据、连续区间、MAC 格式、AP 缺测留存、身份导出白名单、固定结构的版本冲突与备份。上线还需验证真实读数、搜索、深链、拓扑维护、历史图表与窄屏；替身测试不代表长期容量验收。

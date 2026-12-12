@@ -1,6 +1,7 @@
 """Read relationship evidence only on explicitly registered SNMP management endpoints."""
 import hashlib
 import ipaddress
+import ipaddress
 import re
 import time
 from collections import defaultdict
@@ -203,16 +204,84 @@ def scoped_macs(leaves, hosts, arp):
     return {i:v for i,v in result.items() if i not in conflicts}, conflicts
 
 
-def query_instances(reader, prefix, indexes):
+def exact_successors(reader, prefix, indexes):
+    """Use one GETNEXT per predecessor, consuming only exact, increasing instances.
+
+    Some legacy agents fail a multi-GET for an absent Q-BRIDGE instance.
+    Requiring the exact variable binding prevents a neighbouring MAC from
+    being mistaken for the requested one. A non-advancing response is a gap.
+    """
+    base = arcs(prefix)
+    expected = [base + i for i in indexes]
+    before = [o[:-1]+(o[-1]-1,) if o[-1] else o[:-1] for o in expected]
+    rows = reader.request(before, 'next', 1)
+    if len(rows) != len(expected):
+        raise ReadError('incomplete successor response')
+    found = {}
+    for idx, start, goal, (oid, value) in zip(indexes, before, expected, rows):
+        if oid <= start or value is None or oid < goal:
+            raise ReadError('invalid successor order')
+        if oid == goal:
+            found[idx] = value
+    return found
+
+
+def vlan_ranges(values):
+    spans=[]
+    for number in sorted(set(values)):
+        if spans and spans[-1][1]+1==number:
+            spans[-1][1]=number
+        else:
+            spans.append([number,number])
+    return spans
+
+
+def gateway_networks(reader):
+    """Map configured IPv4/mask pairs only to explicitly named VLAN interfaces."""
+    indexes,if_quality=reader.column(IP_IFINDEX,2048)
+    masks,mask_quality=reader.column('1.3.6.1.2.1.4.20.1.3',2048)
+    keys={(i,) for i in indexes.values() if type(i) is int and i>0}
+    names,ok=query_instances(reader,IF_NAME,keys)
+    missing={key for key in keys if not names.get(key)}
+    desc,ok2=query_instances(reader,IF_DESCR,missing)
+    networks=[]
+    for addr,idx in indexes.items():
+        name=label(names.get((idx,)) or desc.get((idx,)))
+        match=re.fullmatch(r'(?i)(?:vlan(?:-?interface|-?if)?|vl)\s*(\d+)',name)
+        if not match or not 1<=int(match[1])<=4094 or len(addr)!=4:
+            continue
+        try:
+            ip=ipaddress.IPv4Address(bytes(addr))
+            if ip.is_unspecified or ip.is_loopback or ip.is_multicast:
+                continue
+            mask=masks.get(addr)
+            subnet=ipaddress.IPv4Network((str(ip),str(mask)),strict=False) if mask else None
+        except (ValueError,TypeError,OverflowError):
+            continue
+        networks.append(dict(vlan=int(match[1]),interface=name,address=str(ip),
+                             network=str(subnet) if subnet else None))
+    return dict(status='complete' if ok and ok2 and if_quality==mask_quality=='complete' and
+                all(n['network'] for n in networks) else 'partial',rows=networks)
+
+
+def query_instances(reader, prefix, indexes, *, batch_size=16, alternate=False, stats=None):
     values={}; complete=True
     keys=list(dict.fromkeys(indexes))
-    pending=[keys[i:i+16] for i in range(0,len(keys),16)]
+    pending=[keys[i:i+batch_size] for i in range(0,len(keys),batch_size)]
     extra=0
     while pending:
         batch=pending.pop(0)
         try:
             result=reader.request([arcs(prefix)+idx for idx in batch])
         except AgentError as err:
+            if alternate and err.code == 5:
+                try:
+                    values.update(exact_successors(reader, prefix, batch))
+                    if stats is not None:
+                        stats['checkedByNext'] += len(batch)
+                except ReadError:
+                    complete = False
+                continue
             # A legacy agent may reject an entire multi-GET for one absent instance.
             if err.code==2 and 1<=err.index<=len(batch):
                 subset=batch[:err.index-1]+batch[err.index:]
@@ -225,18 +294,31 @@ def query_instances(reader, prefix, indexes):
             else:complete=False
             continue
         except ReadError:
+            if reader.deadline is not None and time.monotonic()>=reader.deadline:
+                complete=False
+                break
+            if len(batch)>1 and extra<32:
+                middle=len(batch)//2
+                pending[0:0]=[batch[:middle],batch[middle:]]
+                extra+=1
+            else:
+                complete=False
+            continue
+        if len(result)!=len(batch):
             complete=False
-            if reader.deadline is not None and time.monotonic()>=reader.deadline:break
             continue
         for idx,(_,value) in zip(batch,result):
             if value is not None:values[idx]=value
     return values,complete
 
 
-def fdb(reader, known, scope):
+def fdb(reader, known, scope, model=''):
     known={k:v for k,v in known.items() if v["scope"]==scope}
     if not known:return dict(status="no-keys",rows=[])
-    vtable,vquality=reader.column(VLAN_FDB,512)
+    # A VLAN ID is not a filtering-database ID. Keep the mapping for the full
+    # standard VLAN space, including additional TimeFilter versions.
+    vtable,vquality=reader.column(VLAN_FDB,8192)
+    stats=dict(targets=len(known),vlanRows=len(vtable),vlanStatus=vquality,checkedByNext=0)
     by_fdb=defaultdict(set)
     for idx,fid in vtable.items():
         if len(idx)==2 and 1<=idx[1]<=4094 and type(fid) is int:
@@ -247,16 +329,24 @@ def fdb(reader, known, scope):
         for fid,vlans in by_fdb.items():
             if r["vlan"] is None or r["vlan"] in vlans:
                 indexed[(fid,)+macidx]=ident
-    ports,ok=query_instances(reader,Q_PORT,indexed)
+    available={vid for vlans in by_fdb.values() for vid in vlans}
+    excluded={ident for ident,item in known.items() if
+              vquality=='complete' and available and item['vlan'] is not None and item['vlan'] not in available}
+    stats.update(outsideVlan=len(excluded),vlanLookups=len(indexed),vlanRanges=vlan_ranges(available))
+    ports,ok=query_instances(reader,Q_PORT,indexed,alternate=True,stats=stats)
     valid={k:v for k,v in ports.items() if type(v) is int and v>0}
-    statuses,ok2=query_instances(reader,Q_STATUS,valid)
+    statuses,ok2=query_instances(reader,Q_STATUS,valid,alternate=True,stats=stats)
     for idx,port in valid.items():
         if statuses.get(idx)!=3:continue
         ident=indexed[idx]; vlan_set=by_fdb[idx[0]]
         candidates.append((ident,port,next(iter(vlan_set)) if len(vlan_set)==1 else None,"Q-BRIDGE-MIB"))
     found={r[0] for r in candidates}
-    fallback={tuple(bytes.fromhex(v["mac"])):k for k,v in known.items() if k not in found}
-    legacy,ok3=query_instances(reader,B_PORT,fallback)
+    fallback={tuple(bytes.fromhex(v["mac"])):k for k,v in known.items() if k not in found and k not in excluded}
+    stats.update(vlanHits=len(found),bridgeLookups=len(fallback))
+    # These agents can return non-monotonic walks. Use bounded exact requests
+    # even for negative lookups; never infer absence from an unordered walk.
+    small=str(model).upper().startswith(('S5110','S5024','E552','E528'))
+    legacy,ok3=query_instances(reader,B_PORT,fallback,batch_size=1 if small else 16)
     legacy={k:v for k,v in legacy.items() if type(v) is int and v>0}
     lstatus,ok4=query_instances(reader,B_STATUS,legacy)
     for idx,port in legacy.items():
@@ -271,10 +361,12 @@ def fdb(reader, known, scope):
         idx=bridges.get((bport,)); iface=label(names.get((idx,)) or desc.get((idx,)))
         result.append(dict(target=ident,bridgePort=bport,ifIndex=idx,port=iface,vlan=vlan,
                            method=method,identityMethods=known[ident]["methods"]))
-    full=all((ok,ok2,ok3,ok4,ok5,ok6,ok7)) and vquality not in ("limited","partial","unavailable")
+    mapped=all(row['port'] for row in result)
+    stats.update(hits=len({row['target'] for row in result}),unmapped=sum(not row['port'] for row in result))
+    full=all((ok,ok2,ok3,ok4,ok5,ok6,ok7,mapped)) and vquality not in ("limited","partial","unavailable")
     reasons=[]
     if vquality in ("limited","partial","unavailable","empty-or-unsupported"):reasons.append("VLAN/FDB 对应表 "+vquality)
     if not (ok and ok2):reasons.append("VLAN 动态表部分未取得")
     if not (ok3 and ok4):reasons.append("默认桥接表部分未取得")
-    if not (ok5 and ok6 and ok7):reasons.append("接口映射部分未取得")
-    return dict(status="complete" if full else "partial",rows=result,reason="；".join(reasons))
+    if not (ok5 and ok6 and ok7 and mapped):reasons.append("接口映射部分未取得")
+    return dict(status="complete" if full else "partial",rows=result,reason="；".join(reasons),coverage=stats)

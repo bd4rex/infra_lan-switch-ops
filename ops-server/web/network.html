@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>网络与证据 · 校园网络</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="shell.css" />
+    <link rel="stylesheet" href="compact.css" />
+    <link rel="stylesheet" href="network.css" />
+    <script defer src="ops-model.js"></script>
+    <script defer src="shell.js"></script>
+    <script defer src="network-model.js"></script>
+    <script defer src="network.js"></script>
+  </head>
+  <body data-page="network">
+    <main id="main">
+      <header class="page-heading">
+        <div>
+          <h1 id="title">网络与证据</h1>
+          <p id="subtitle"></p>
+        </div>
+        <div class="page-actions">
+          <span id="time" class="small"></span
+          ><button id="refresh">刷新数据</button>
+        </div>
+      </header>
+      <div id="notice" class="status warn" hidden role="alert"></div>
+      <section id="stats" aria-label="数据概要" class="metrics"></section>
+      <details class="panel matrix" id="matrix" hidden>
+        <summary>按型号比较各项数据覆盖</summary>
+        <p class="small">
+          每列为本轮有可用字段的设备台数。空表、未返回及未核实的测量值不计入。聚合与
+          PoE 只表示读到相关字段。
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>型号</th>
+                <th>台数</th>
+                <th>CPU</th>
+                <th>内存</th>
+                <th>机箱温度</th>
+                <th>PoE</th>
+                <th>双向光功率</th>
+                <th>聚合表</th>
+                <th>FCS 错误</th>
+                <th>堆叠表</th>
+              </tr>
+            </thead>
+            <tbody id="matrixBody"></tbody>
+          </table>
+        </div>
+      </details>
+      <section class="panel catalog">
+        <div class="catalog-controls">
+          <label
+            ><span class="sr-only">搜索当前列表</span
+            ><input type="search" id="query" aria-label="搜索当前列表"
+          /></label>
+          <label id="modeBox"
+            ><span id="modeName">范围</span
+            ><select id="mode"></select
+          ></label>
+          <label id="facetBox"
+            ><span id="facetName">分类</span
+            ><select id="facet"></select
+          ></label>
+          <label id="regionBox">区域<select id="region"></select></label>
+          <button id="reset">重置</button
+          ><span id="count" class="small" role="status"></span>
+        </div>
+        <div id="grid" class="table-wrap">
+          <table>
+            <thead id="head"></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <div class="pager">
+          <button id="previous">上一页</button><span id="page"></span
+          ><button id="next">下一页</button>
+        </div>
+      </section>
+      <div class="source-foot" id="scope"></div>
+    </main>
+    <dialog id="inspector" class="device-dialog" aria-labelledby="itemTitle">
+      <header class="drawer-head">
+        <div>
+          <h2 id="itemTitle"></h2>
+          <p id="itemTag" class="small"></p>
+        </div>
+        <button id="close">关闭</button>
+      </header>
+      <div id="info"></div>
+    </dialog>
+  </body>
+</html>

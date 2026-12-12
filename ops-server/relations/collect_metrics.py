@@ -45,6 +45,13 @@ def profiles(target):
     return {'all', 'h3c'}, 'switch'
 
 
+def read_budget(target, kind):
+    if kind in ('aruba-ac','h3c-ac'):
+        return 85
+    # Large stacked switches can spend 20s on IF-MIB alone.
+    return 65 if 'S5500V3' in str(target.get('model','')).upper() else 30
+
+
 def interfaces(reader, previous, uptime):
     raw, quality = reader.columns(PORT_FIELDS, limit=1024)
     indexes = sorted({i for values in raw.values() for i in values})
@@ -160,7 +167,7 @@ def run(config, only=None, output=None, state_dir=None):
             result = dict(id=managed_id(t), name=t['n'], address=t['ip'], model=t.get('model'), role=t.get('role'), kind=kind, status='unavailable', attemptedAt=now(), tables={})
             if time.monotonic() >= end or baseline_locked(Path(cfg['baselineLock'])):
                 return dict(old or result, retained=True, status='deferred', attemptedAt=now())
-            reader = MetricReader(t['ip'], credential, timeout=1.2, deadline=min(end, time.monotonic() + (85 if 'ac' in kind else 30)))
+            reader = MetricReader(t['ip'], credential, timeout=1.2, deadline=min(end, time.monotonic() + read_budget(t,kind)))
             try:
                 result['uptime'] = reader.get('1.3.6.1.2.1.1.3.0')
                 if not isinstance(result['uptime'], (float, int)):
@@ -172,18 +179,21 @@ def run(config, only=None, output=None, state_dir=None):
                         continue
                     if time.monotonic() >= reader.deadline or baseline_locked(Path(cfg['baselineLock'])):
                         break
-                    table = group(reader, spec)
+                    compact=(spec['key']=='hh3cTransceiverInfoEntry' and
+                             str(t.get('model','')).upper().startswith(('E552','E528','S5024','S5110')))
+                    table = group(reader, spec, compact=compact)
                     table['at'] = now()
                     result['tables'][spec['key']] = table
                 result['status'] = 'complete' if len(result['tables']) == len(expected) and result['interfaces']['status'] == 'complete' and all(t['status'] in ('complete', 'empty-or-unsupported') for t in result['tables'].values()) else 'partial'
                 result['coverage'] = {'expectedTables': len(expected), 'readTables': len(result['tables'])}
+                result['unread'] = [spec['key'] for spec in expected if spec['key'] not in result['tables']]
                 prepare_identity(result,old)
                 result['alerts'] = health_alerts(result)
                 return result
             except (ReadError, OSError, ValueError):
                 return dict(old or result, retained=True, status='unavailable', attemptedAt=now())
         # Controllers first: their table windows are longer. Four bounded readers, no target expansion.
-        targets.sort(key=lambda t: (0 if 'ac' in profiles(t)[1] else 1, previous.get(managed_id(t), {}).get('seenAt') or ''))
+        targets.sort(key=lambda t: (-read_budget(t,profiles(t)[1]), previous.get(managed_id(t), {}).get('seenAt') or ''))
         started = now()
         with ThreadPoolExecutor(max_workers=4) as pool:
             devices = list(pool.map(poll, targets))

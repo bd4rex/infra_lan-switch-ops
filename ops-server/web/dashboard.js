@@ -662,6 +662,10 @@ function metricText(key, value, spec = {}) {
   if (meaning) return meaning;
   const scales = {
     hh3cTransceiverCurTXPower: [0.01, "dBm"],
+    hh3cTransceiverMinRXPower: [0.01, "dBm"],
+    hh3cTransceiverMaxRXPower: [0.01, "dBm"],
+    hpicfXcvrTxPower: [0.001, "dBm"],
+    hpicfXcvrRxPower: [0.001, "dBm"],
     hh3cTransceiverCurRXPower: [0.01, "dBm"],
     hpicfXcvrTemp: [0.001, "°C"],
     hpicfPoePethPsePortActualPower: [0.001, "W"],
@@ -676,7 +680,8 @@ function metricText(key, value, spec = {}) {
       scales[key][1]
     );
   }
-  if (key === "hh3cTransceiverTemperature") return value + " °C";
+  if (key === "hh3cTransceiverTemperature")
+    return Math.abs(value) >= 2147483647 ? "设备未提供有效值" : value + " °C";
   return (
     (typeof value === "object" ? JSON.stringify(value) : String(value)) +
     (spec.unit ? " " + spec.unit : "")
@@ -701,7 +706,7 @@ function tables(d) {
                 )
                   .map(
                     ([k, v]) =>
-                      `<div><span class="muted">${esc(t.fields?.[k]?.label || k)}：</span>${esc(metricText(k, v, t.fields?.[k]))}</div>`,
+                      `<div><span class="muted">${esc(t.fields?.[k]?.label || k)}：</span>${esc(r.unusable?.[k] || metricText(k, v, t.fields?.[k]))}</div>`,
                   )
                   .join("")}</td></tr>`,
             )
@@ -727,19 +732,49 @@ function healthSummary(d, current = true) {
   const temps = values
     .filter(
       ([k, v]) =>
-        ["hh3cEntityExtTemperature", "hpSystemAirCurrentTemp"].includes(k) &&
+        [
+          "hh3cEntityExtTemperature",
+          "hpSystemAirCurrentTemp",
+          "wlsxSysExtInternalTemparature",
+        ].includes(k) &&
         typeof v === "number" &&
         v > 0 &&
         v < 160,
     )
     .map(([, v]) => v);
+  for (const r of d.tables?.entPhySensorEntry?.rows || [])
+    if (Number.isFinite(r.celsius)) temps.push(r.celsius);
+  for (const [key, raw] of values) {
+    if (key !== "wlsxSysExtInternalTemparature" || typeof raw !== "string")
+      continue;
+    const m = raw
+      .trim()
+      .match(/^(\d+(?:\.\d+)?)\s+degrees?\s+Celsius(?:\s+\([^()]+\))?$/i);
+    if (m && +m[1] > 0 && +m[1] < 160) temps.push(+m[1]);
+  }
+  const memRows = (d.tables?.hpLocalMemEntry?.rows || [])
+    .map((r) => r.values)
+    .filter(
+      (v) =>
+        Number.isFinite(v.hpLocalMemTotalBytes) &&
+        v.hpLocalMemTotalBytes > 0 &&
+        Number.isFinite(v.hpLocalMemFreeBytes) &&
+        v.hpLocalMemFreeBytes >= 0 &&
+        v.hpLocalMemFreeBytes <= v.hpLocalMemTotalBytes,
+    );
   const cpu = peak([
       "hh3cEntityExtCpuUsage",
       "hpSwitchCpuStat",
       "sysExtProcessorLoad",
       "wlsxSysExtCpuUsedPercent",
     ]),
-    mem = peak(["hh3cEntityExtMemUsage", "wlsxSysExtMemoryUsedPercent"]);
+    mem = memRows.length
+      ? Math.max(
+          ...memRows.map(
+            (v) => 100 * (1 - v.hpLocalMemFreeBytes / v.hpLocalMemTotalBytes),
+          ),
+        ).toFixed(1) + " %"
+      : peak(["hh3cEntityExtMemUsage", "wlsxSysExtMemoryUsedPercent"]);
   return `<dl class="meta-grid"><div><dt>CPU（实体中最高值）</dt><dd>${cpu}</dd></div><div><dt>内存使用率</dt><dd>${mem}</dd></div><div><dt>设备温度（已取得最高值）</dt><dd>${temps.length ? Math.max(...temps) + " °C" : "未取得，请查看各传感器原值"}</dd></div><div><dt>${current ? "本轮" : "上次"}健康提示</dt><dd>${d.alerts?.length ? d.alerts.map((a) => esc(a.value) + " · " + esc(a.index)).join("<br>") : "暂无已解析的异常提示；缺测项另列"}</dd></div></dl>`;
 }
 let portRequest = 0;

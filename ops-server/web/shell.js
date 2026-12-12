@@ -9,6 +9,11 @@
     ["events", "事件记录", "dashboard.html#events"],
     ["providers", "来源核对", "provider-evidence.html"],
   ];
+  const networkLinks = [
+    ["logical", "逻辑网络", "network.html#logical"],
+    ["assets", "资产视图", "network.html#assets"],
+    ["coverage", "采集覆盖", "network.html#coverage"],
+  ];
   const extraLinks = [
     ["inventory", "历史台账", "inventory.html"],
     ["compare", "快照对比", "dashboard.html#compare"],
@@ -29,6 +34,9 @@
     topology: "M9 3h6v5H9z M2 16h6v5H2z M16 16h6v5h-6z M12 8v4M5 16v-4h14v4",
     locate: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0zM15 15l6 6M7 10h6M10 7v6",
     devices: "M3 4h18v6H3z M3 14h18v6H3z M6 7h1M6 17h1M11 7h6M11 17h6",
+    logical: "M12 3 2 8l10 5 10-5z M2 12l10 5 10-5M2 16l10 5 10-5",
+    assets: "M3 5h18v14H3zM3 10h18M9 10v9M15 10v9",
+    coverage: "M3 21h18M5 17v-6h3v6zM11 17V4h3v13zM17 17V8h3v9z",
     wireless: "M2 8q10-9 20 0 M5 12q7-6 14 0 M8.5 16q3.5-3 7 0M12 20h.01",
     events: "M2 12h5l3-8 4 16 3-8h5",
     providers:
@@ -46,7 +54,7 @@
     '"/></svg>';
   const groups = [
     ["工作台", mainLinks.slice(0, 6)],
-    ["网络与证据", [mainLinks[6], extraLinks[0]]],
+    ["网络与证据", [...networkLinks, mainLinks[6], extraLinks[0]]],
     ["回溯", extraLinks.slice(1)],
   ];
   const links = (rows) =>
@@ -155,8 +163,14 @@
   readChoice();
   function active() {
     let key =
-      page === "dashboard" ? location.hash.slice(1) || "overview" : page;
-    if (![...mainLinks, ...extraLinks].some((x) => x[0] === key))
+      page === "dashboard"
+        ? location.hash.slice(1) || "overview"
+        : page === "network"
+          ? location.hash.slice(1) || "logical"
+          : page;
+    if (
+      ![...mainLinks, ...networkLinks, ...extraLinks].some((x) => x[0] === key)
+    )
       key = "overview";
     for (const a of shell.querySelectorAll("a[data-page]")) {
       a.classList.toggle("active", a.dataset.page === key);

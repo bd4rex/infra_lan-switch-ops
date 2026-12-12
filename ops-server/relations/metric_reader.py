@@ -4,24 +4,28 @@ from snmp_read import Reader, ReadError, arcs, text_value
 
 
 class MetricReader(Reader):
-    def columns(self, fields, limit=5000):
+    def columns(self, fields, limit=5000, *, width=8, repetitions=10):
         output = {name: {} for name in fields}
         quality = {name: 'unavailable' for name in fields}
         names = list(fields)
-        for offset in range(0, len(names), 8):
-            active = names[offset:offset+8]
+        for offset in range(0, len(names), width):
+            active = names[offset:offset+width]
             roots = {n: arcs(fields[n]['oid']) for n in active}
             cursors = dict(roots)
+            batch_size = repetitions
             while active:
                 try:
-                    values = self.request([cursors[n] for n in active], 'bulk', 10)
+                    values = self.request([cursors[n] for n in active], 'bulk', batch_size)
                 except ReadError:
-                    # A device may reject multi-varbind GETBULK; use the validated existing walker.
+                    # Resume at the last acknowledged cursor; never restart a large walk at full size.
+                    if batch_size > 1 and (self.deadline is None or time.monotonic() < self.deadline):
+                        batch_size = 1
+                        continue
                     for n in active:
                         if self.deadline is not None and time.monotonic() >= self.deadline:
                             quality[n] = 'partial' if output[n] else 'unavailable'
                             continue
-                        rows, status = self.column(roots[n], limit=limit)
+                        rows, status = self.column(roots[n], limit=limit, repetitions=min(repetitions, 4))
                         output[n].update(rows)
                         quality[n] = status
                     break
@@ -61,7 +65,27 @@ def public_value(value, spec):
     return value
 
 
-def group(reader, spec):
+def optical_quality(values):
+    """Keep the raw device reply, and mark readings that must not be graphed."""
+    invalid = {}
+    for key, value in values.items():
+        if not key.startswith(('hh3cTransceiver','hpicfXcvr')):
+            continue
+        if key.endswith(('SerialNumber','Serial','VendorName','Model')) and not str(value).strip():
+            invalid[key]='设备返回空值'
+        if key.endswith(('TXPower','RXPower','Temperature','Temp','TxPower','RxPower')):
+            if not isinstance(value,(int,float)) or abs(value)>=2147483647:
+                invalid[key]='设备未提供有效值'
+            elif key.startswith('hpicf') and values.get('hpicfXcvrDiagnostics')!=1:
+                invalid[key]='未确认支持 DOM'
+            elif key.startswith('hh3c') and values.get('hh3cTransceiverDiagnostic')==2:
+                invalid[key]='未启用数字诊断'
+            elif value==-99999999:
+                invalid[key]='无光信号'
+    return invalid
+
+
+def group(reader, spec, *, compact=False):
     fields = spec['fields']
     if spec.get('scalar'):
         values, quality = {}, {}
@@ -75,8 +99,20 @@ def group(reader, spec):
                 quality[name] = 'unavailable'
         raw = values
     else:
-        raw, quality = reader.columns(fields, limit=spec.get('limit', 5000))
+        raw, quality = reader.columns(fields, limit=spec.get('limit', 5000),
+                                      width=2 if compact else 8, repetitions=2 if compact else 10)
     indexes = sorted({i for values in raw.values() for i in values})
     rows = [{'index': '.'.join(map(str, i)), 'values': {name: public_value(values[i], fields[name]) for name, values in raw.items() if i in values}} for i in indexes]
+    if spec['key']=='entPhySensorEntry':
+        for row in rows:
+            v=row['values']
+            if v.get('entPhySensorType')==8 and v.get('entPhySensorOperStatus')==1 and v.get('entPhySensorScale')==9 and v.get('entPhySensorPrecision')==0:
+                if isinstance(v.get('entPhySensorValue'),int) and 0<v['entPhySensorValue']<160:
+                    row['celsius']=v['entPhySensorValue']
+                elif v.get('entPhySensorValue')==0:
+                    row['unusable']={'entPhySensorValue':'原始读数 0，设备温度待核实'}
+    if spec['key'] in ('hh3cTransceiverInfoEntry','hpicfXcvrInfoEntry'):
+        for row in rows:
+            row['unusable']=optical_quality(row['values'])
     status = 'complete' if rows and all(s in ('complete', 'empty-or-unsupported') for s in quality.values()) else 'partial' if rows else 'empty-or-unsupported' if all(s == 'empty-or-unsupported' for s in quality.values()) else 'unavailable'
     return {'label': spec['label'], 'module': spec['module'], 'status': status, 'fields': {n: {k: v for k, v in field.items() if k != 'oid'} for n, field in fields.items()}, 'quality': quality, 'rows': rows}

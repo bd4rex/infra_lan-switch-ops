@@ -1191,6 +1191,33 @@
           "unit": "",
           "enums": {},
           "description": "Indicating the current temperature. The unit is Celsius centigrade."
+        },
+        "hh3cTransceiverDiagnostic": {
+          "oid": "1.3.6.1.4.1.25506.2.70.1.1.1.8",
+          "label": "数字诊断",
+          "syntax": "Integer32",
+          "unit": "",
+          "enums": {
+            "1": "支持",
+            "2": "不支持"
+          },
+          "description": "Transceiver diagnostic capability."
+        },
+        "hh3cTransceiverMinRXPower": {
+          "oid": "1.3.6.1.4.1.25506.2.70.1.1.1.14",
+          "label": "最低接收参考",
+          "syntax": "Integer32",
+          "unit": "hundredths of dBm",
+          "enums": {},
+          "description": "Module-reported receive power reference."
+        },
+        "hh3cTransceiverMaxRXPower": {
+          "oid": "1.3.6.1.4.1.25506.2.70.1.1.1.13",
+          "label": "最高接收参考",
+          "syntax": "Integer32",
+          "unit": "hundredths of dBm",
+          "enums": {},
+          "description": "Module-reported receive power reference."
         }
       }
     },
@@ -1342,6 +1369,19 @@
           "unit": "thousandths of dBm",
           "enums": {},
           "description": "This is received optical power in thousandths of dBm. As an example: -5840 is -5.840dBm. -in dBm (0 microwatts) will be reported as -99999999. The value of this object is valid when the value of the hpicfXcvrDiagnostics object is DOM."
+        },
+        "hpicfXcvrDiagnostics": {
+          "oid": "1.3.6.1.4.1.11.2.14.11.5.1.82.1.1.1.1.9",
+          "label": "诊断模式",
+          "syntax": "Integer32",
+          "unit": "",
+          "enums": {
+            "0": "无",
+            "1": "DOM",
+            "2": "VCT",
+            "3": "其他"
+          },
+          "description": "Transceiver diagnostic capability."
         }
       }
     },
@@ -1413,6 +1453,80 @@
           "unit": "%",
           "enums": {},
           "description": "The CPU utilization in percent(%)."
+        }
+      }
+    },
+    {
+      "key": "hpLocalMemEntry",
+      "label": "本机内存",
+      "module": "NETSWITCH-MIB",
+      "profile": "aruba-switch",
+      "scalar": false,
+      "fields": {
+        "hpLocalMemTotalBytes": {
+          "oid": "1.3.6.1.4.1.11.2.14.11.5.1.1.2.1.1.1.5",
+          "label": "可用内存总量",
+          "syntax": "Integer32",
+          "unit": "bytes",
+          "enums": {},
+          "description": "可用内存总量"
+        },
+        "hpLocalMemFreeBytes": {
+          "oid": "1.3.6.1.4.1.11.2.14.11.5.1.1.2.1.1.1.6",
+          "label": "空闲内存",
+          "syntax": "Integer32",
+          "unit": "bytes",
+          "enums": {},
+          "description": "空闲内存"
+        }
+      }
+    },
+    {
+      "key": "entPhySensorEntry",
+      "label": "实体传感器",
+      "module": "ENTITY-SENSOR-MIB",
+      "profile": "aruba-switch",
+      "scalar": false,
+      "fields": {
+        "entPhySensorType": {
+          "oid": "1.3.6.1.2.1.99.1.1.1.1",
+          "label": "类型",
+          "syntax": "Integer32",
+          "unit": "",
+          "enums": {},
+          "description": "类型"
+        },
+        "entPhySensorScale": {
+          "oid": "1.3.6.1.2.1.99.1.1.1.2",
+          "label": "量级",
+          "syntax": "Integer32",
+          "unit": "",
+          "enums": {},
+          "description": "量级"
+        },
+        "entPhySensorPrecision": {
+          "oid": "1.3.6.1.2.1.99.1.1.1.3",
+          "label": "小数位",
+          "syntax": "Integer32",
+          "unit": "",
+          "enums": {},
+          "description": "小数位"
+        },
+        "entPhySensorValue": {
+          "oid": "1.3.6.1.2.1.99.1.1.1.4",
+          "label": "传感器原值",
+          "syntax": "Integer32",
+          "unit": "",
+          "enums": {},
+          "description": "传感器原值"
+        },
+        "entPhySensorOperStatus": {
+          "oid": "1.3.6.1.2.1.99.1.1.1.5",
+          "label": "传感器状态",
+          "syntax": "Integer32",
+          "unit": "",
+          "enums": {},
+          "description": "传感器状态"
         }
       }
     },
