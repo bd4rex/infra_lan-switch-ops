@@ -25,8 +25,7 @@
     ["wireless-controller", "无线控制器"],
     ["access-point", "无线 AP"],
   ];
-  let cy,
-    data = {},
+  let data = {},
     model = null,
     dirty = false,
     editing = false,
@@ -34,7 +33,6 @@
     selected = null,
     shownGroups = [],
     allGroups = [],
-    dragging = false,
     detailToken = 0;
   const tools = $("graphPanel").querySelector(".graph-tools");
   const switches = document.createElement("div");
@@ -49,7 +47,7 @@
     '<button id="editTopology" aria-label="编辑拓扑">维护</button><button id="addTopologyNode" hidden>加设备</button><button id="saveTopology" hidden>保存位置 / 结构</button><button id="cancelTopology" hidden>放弃修改</button><span id="topologyMessage" role="status"></span>';
   tools.append(controls);
   $("graphPanel").querySelector(".graph-footer").innerHTML =
-    '<span class="legend-direction"><b>箭头指向接收端</b><span>箭头数值＝该方向平均流量</span><span>灰字＝速率 / 线路特征</span><span>拖节点改位置 · 拖空白平移</span></span><span id="topologyMode"></span><span id="graphStatus" role="status"></span>';
+    '<span class="legend-direction"><b>箭头指向接收端</b><span id="mapLegend">单击链路查看两端口与流量</span></span><span id="topologyMode"></span><span id="graphStatus" role="status"></span>';
   const dialog = document.createElement("dialog");
   dialog.id = "topologySaveDialog";
   dialog.className = "topology-save-dialog";
@@ -113,36 +111,6 @@
   }
   function layoutKey() {
     return focus ? "focus:" + focus : $("graphScope").value || "backbone";
-  }
-  function defaultPositions(nodes) {
-    const result = {},
-      controllers = nodes.filter((n) => /控制器/.test(n.role || "")),
-      others = nodes.filter((n) => !controllers.includes(n)),
-      lanes = new Map();
-    for (const n of others) {
-      const tier = Number.isInteger(n.tier) ? Math.min(4, n.tier) : 3;
-      if (!lanes.has(tier)) lanes.set(tier, []);
-      lanes.get(tier).push(n);
-    }
-    let y = 65;
-    for (const tier of [...lanes.keys()].sort()) {
-      const list = lanes
-          .get(tier)
-          .sort((a, b) =>
-            a.name.localeCompare(b.name, "zh-CN", { numeric: true }),
-          ),
-        cols = Math.min(nodes.length <= 12 ? 6 : 5, list.length);
-      list.forEach(
-        (n, i) =>
-          (result[n.id] = {
-            x: 70 + (i % cols) * 148 + (6 - cols) * 74,
-            y: y + Math.floor(i / cols) * 140,
-          }),
-      );
-      y += Math.ceil(list.length / cols) * 140 + 65;
-    }
-    controllers.forEach((n, i) => (result[n.id] = { x: 920, y: 55 + i * 125 }));
-    return result;
   }
   function visible() {
     let nodes = model.nodes,
@@ -215,6 +183,7 @@
     $("networkGraph").parentElement.classList.toggle("has-selection", open);
     if (!open) {
       selected = null;
+      canvas.highlight(null);
       detailToken++;
     }
   }
@@ -257,159 +226,8 @@
           live: false,
         };
   }
-  function styles() {
-    const dark = document.documentElement.dataset.theme === "dark",
-      text = dark ? "#e7eef5" : "#243342",
-      labelBg = dark ? "#0b1018" : "#ffffff";
-    return [
-      {
-        selector: "node",
-        style: {
-          shape: "round-rectangle",
-          width: 46,
-          height: 46,
-          "background-opacity": 0,
-          "background-image": "data(icon)",
-          "background-fit": "contain",
-          "background-image-containment": "inside",
-          "border-width": 1.5,
-          "border-color": "data(color)",
-          "border-opacity": 0.9,
-          label: "data(label)",
-          "text-valign": "bottom",
-          "text-halign": "center",
-          "text-margin-y": 6,
-          "font-family": "Microsoft YaHei, Segoe UI, sans-serif",
-          "font-size": 13,
-          "font-weight": 500,
-          color: text,
-          "text-wrap": "wrap",
-          "text-max-width": 125,
-          "text-outline-color": labelBg,
-          "text-outline-width": 2,
-          "min-zoomed-font-size": 9,
-        },
-      },
-      {
-        selector: "edge",
-        style: {
-          width: 2.1,
-          "curve-style": "bezier",
-          "control-point-step-size": 24,
-          "line-color": "data(color)",
-          "target-arrow-color": "data(color)",
-          "target-arrow-shape": "triangle",
-          "arrow-scale": 1.25,
-          label: "",
-          "font-size": 11.5,
-          "font-family": "Segoe UI, Microsoft YaHei, sans-serif",
-          color: text,
-          "text-rotation": "none",
-          "text-background-color": labelBg,
-          "text-background-opacity": 0.9,
-          "text-background-padding": 2,
-          "text-border-width": 0,
-          "min-zoomed-font-size": 9,
-        },
-      },
-      {
-        selector: ".forward",
-        style: {
-          color: dark ? "#8cc5ff" : "#1767ad",
-          "target-label": "data(label)",
-          "target-text-offset": "data(outOffset)",
-          "target-text-rotation": "none",
-        },
-      },
-      {
-        selector: ".reverse",
-        style: {
-          color: dark ? "#85dfb6" : "#18754f",
-          "source-label": "data(label)",
-          "source-text-offset": "data(inOffset)",
-          "source-text-rotation": "none",
-        },
-      },
-      {
-        selector: ".spec",
-        style: {
-          width: 1,
-          "line-opacity": 0,
-          "target-arrow-shape": "none",
-          "target-label": "data(spec)",
-          "target-text-offset": "data(specOffset)",
-          "target-text-rotation": "none",
-          "font-size": 10.5,
-          color: dark ? "#adbcc9" : "#536675",
-          events: "no",
-        },
-      },
-      {
-        selector: ".forward.horizontal",
-        style: {
-          label: "data(label)",
-          "target-label": "",
-          "text-margin-y": -18,
-        },
-      },
-      {
-        selector: ".reverse.horizontal",
-        style: {
-          label: "data(label)",
-          "source-label": "",
-          "text-margin-y": 18,
-        },
-      },
-      {
-        selector: ".spec.horizontal",
-        style: { label: "data(spec)", "target-label": "", "text-margin-y": 0 },
-      },
-      {
-        selector: ".missing",
-        style: {
-          "line-style": "dashed",
-          "line-color": "#677788",
-          "target-arrow-color": "#677788",
-          color: "#93a1b0",
-        },
-      },
-      {
-        selector: ".down",
-        style: {
-          "line-style": "dashed",
-          "line-color": "#e57f7d",
-          "target-arrow-shape": "none",
-        },
-      },
-      {
-        selector: "node:selected",
-        style: { "border-width": 3, "border-color": "#f2cf7b" },
-      },
-      { selector: "edge:selected", style: { width: 3.5 } },
-      { selector: ".dimmed", style: { opacity: 0.16 } },
-      {
-        selector: ".labels-off",
-        style: { label: "", "target-label": "", "source-label": "" },
-      },
-    ];
-  }
-  function fit(readable = false) {
-    if (!cy) return;
-    sizeCanvas();
-    cy.resize();
-    cy.fit(undefined, 34);
-    if (
-      readable === true &&
-      $("networkGraph").offsetWidth < 760 &&
-      cy.zoom() < 0.8
-    ) {
-      cy.zoom(0.8);
-      cy.center();
-    }
-    if (cy.zoom() > 1.25) {
-      cy.zoom(1.25);
-      cy.center();
-    }
+  function placementKey() {
+    return ($("networkGraph").clientWidth < 850 ? "narrow:" : "") + layoutKey();
   }
   function sizeCanvas() {
     const canvas = $("networkGraph");
@@ -419,166 +237,80 @@
     const summary = panel.querySelector(".graph-table summary").offsetHeight;
     const top = canvas.getBoundingClientRect().top + window.scrollY;
     canvas.style.height =
-      Math.max(320, window.innerHeight - top - footer - summary - 56) + "px";
+      Math.min(
+        layoutKey() === "backbone" && canvas.clientWidth >= 850
+          ? $("graphMembers").checked
+            ? 374
+            : 306
+          : 610,
+        Math.max(300, window.innerHeight - top - footer - summary - 56),
+      ) + "px";
     return true;
   }
+
+  const canvas = TopologyMap.create($("networkGraph"), {
+    state,
+    node(id) {
+      selected = { kind: "node", id };
+      showNode(id);
+    },
+    link(id) {
+      selected = { kind: "link", id };
+      showLink(id);
+    },
+    close() {
+      detail(false);
+    },
+    move(id, point) {
+      const views = (model.layouts ??= {});
+      const view = (views[placementKey()] ??= {});
+      view[id] = point;
+      changed("位置已调整，尚未保存");
+      draw(false);
+    },
+    redraw() {
+      draw(false);
+    },
+  });
+  let drawn = false,
+    previousView;
   function draw(doFit = false) {
-    if (!model || !window.cytoscape || dragging) return;
-    if (!sizeCanvas()) return;
-    const v = visible(),
-      defaults = defaultPositions(v.nodes),
-      saved = model.layouts?.[layoutKey()] || {},
-      positions = {};
-    for (const n of v.nodes)
-      positions[n.id] =
-        saved[n.id] ||
-        (Number.isFinite(n.x) && Number.isFinite(n.y)
-          ? { x: n.x, y: n.y }
-          : defaults[n.id]);
+    if (!model || !sizeCanvas()) return;
+    const v = visible();
+    if (previousView !== document.body.dataset.view) {
+      previousView = document.body.dataset.view;
+      $("graphPanel").querySelector(".graph-table").open =
+        previousView === "topology" && window.innerWidth >= 850;
+    }
     allGroups = T.groups(model.nodes, model.edges, data.telemetry, {
       split: $("graphMembers").checked,
     });
     const allowed = new Set(v.nodes.map((n) => n.id));
     shownGroups = allGroups.filter((g) => allowed.has(g.a) && allowed.has(g.b));
-    const elements = v.nodes.map((n) => {
-      const st = state(n),
-        connected = model.edges.some((e) => e.a === n.id || e.b === n.id);
-      return {
-        group: "nodes",
-        data: {
-          id: n.id,
-          label:
-            n.name +
-            (st.code !== "up"
-              ? "\n" + st.label
-              : !connected
-                ? "\n连线待确认"
-                : ""),
-          color: st.color,
-          icon: "vendor/cisco/" + T.kind(n) + ".png",
-        },
-        position: positions[n.id],
-      };
-    });
-    for (const g of shownGroups) {
-      const a = positions[g.a],
-        b = positions[g.b],
-        distance = Math.hypot(b.x - a.x, b.y - a.y),
-        horizontal = Math.abs(b.x - a.x) > 2 * Math.abs(b.y - a.y),
-        base = {
-          groupId: g.id,
-          outOffset: Math.min(112, distance * 0.48),
-          inOffset: Math.min(72, distance * 0.3),
-          specOffset: Math.min(34, distance * 0.14),
-        },
-        classes =
-          (horizontal ? " horizontal" : "") +
-          (g.status === "down" ? " down" : "");
-      elements.push({
-        group: "edges",
-        data: {
-          ...base,
-          id: "f:" + g.id,
-          source: g.a,
-          target: g.b,
-          label: g.forwardLabel,
-          color: "#73b9ff",
-        },
-        classes: "forward" + classes + (g.forward === null ? " missing" : ""),
-      });
-      elements.push({
-        group: "edges",
-        data: {
-          ...base,
-          id: "s:" + g.id,
-          source: g.a,
-          target: g.b,
-          spec:
-            g.spec +
-            (g.status === "partial"
-              ? " · " + g.up + "/" + g.count + " UP"
-              : ""),
-          color: "#76889b",
-        },
-        classes: "spec" + classes,
-      });
-      elements.push({
-        group: "edges",
-        data: {
-          ...base,
-          id: "r:" + g.id,
-          source: g.b,
-          target: g.a,
-          label: g.reverseLabel,
-          color: "#70d7aa",
-        },
-        classes: "reverse" + classes + (g.reverse === null ? " missing" : ""),
-      });
-    }
-    if (!cy) {
-      cy = cytoscape({
-        container: $("networkGraph"),
-        elements,
-        style: styles(),
-        layout: { name: "preset", fit: false },
-        minZoom: 0.25,
-        maxZoom: 2.5,
-        selectionType: "single",
-      });
-      cy.on("tap", "node", (evt) => {
-        selected = { kind: "node", id: evt.target.id() };
-        showNode(selected.id);
-        cy.elements().removeClass("dimmed");
-        cy.elements().not(evt.target.closedNeighborhood()).addClass("dimmed");
-      });
-      cy.on("tap", "edge", (evt) => {
-        selected = { kind: "link", id: evt.target.data("groupId") };
-        showLink(selected.id);
-        cy.elements().removeClass("dimmed");
-        cy.edges()
-          .filter((edge) => edge.data("groupId") !== selected.id)
-          .addClass("dimmed");
-      });
-      cy.on("tap", (evt) => {
-        if (evt.target === cy) {
-          cy.elements().removeClass("dimmed");
-          detail(false);
-        }
-      });
-      cy.on("grab", "node", () => {
-        dragging = true;
-      });
-      cy.on("dragfree", "node", (evt) => {
-        dragging = false;
-        model.layouts = model.layouts || {};
-        const key = layoutKey();
-        model.layouts[key] = model.layouts[key] || {};
-        model.layouts[key][evt.target.id()] = { ...evt.target.position() };
-        changed("位置已调整，尚未保存。");
-        draw(false);
-      });
-    } else {
-      const ids = new Set(elements.map((x) => x.data.id));
-      cy.batch(() => {
-        cy.elements()
-          .filter((x) => !ids.has(x.id()))
-          .remove();
-        for (const item of elements) {
-          const existing = cy.getElementById(item.data.id);
-          if (existing.length) {
-            existing.data(item.data);
-            existing.classes(item.classes || "");
-            if (item.position) existing.position(item.position);
-          } else cy.add(item);
-        }
-        cy.style(styles());
-      });
-    }
-    cy.nodes().grabify();
-    if (!$("graphValues").checked)
-      cy.edges().not(".spec").addClass("labels-off");
-    else cy.edges().removeClass("labels-off");
-    if (doFit) requestAnimationFrame(() => fit(true));
+    if (
+      selected &&
+      !editing &&
+      (selected.kind === "node"
+        ? !allowed.has(selected.id)
+        : !shownGroups.some((g) => g.id === selected.id))
+    )
+      detail(false);
+    canvas.render(
+      {
+        nodes: v.nodes,
+        groups: shownGroups,
+        view: layoutKey(),
+        saved: model.layouts?.[placementKey()] || {},
+        rates: $("graphValues").checked,
+        selection: selected,
+      },
+      doFit || !drawn,
+    );
+    drawn = true;
+    $("mapLegend").textContent =
+      layoutKey() === "backbone"
+        ? "↓ 核心发出　↑ 返回核心　·　流量为区间平均值"
+        : "点击读数查看两端设备、端口与历史";
     renderLinks();
     const physical = shownGroups.reduce((n, g) => n + g.count, 0);
     $("graphStatus").textContent =
@@ -599,15 +331,71 @@
     return '<button class="quiet-button close-graph-detail" data-close-detail aria-label="关闭拓扑明细">收起</button>';
   }
   function renderLinks() {
+    const status = {
+      up: "已连接",
+      partial: "部分断开",
+      down: "断开",
+      unknown: "待核对",
+    };
+    const sorted = shownGroups.slice().sort(
+      (a, b) =>
+        a.aNode.name.localeCompare(b.aNode.name, "zh-CN", {
+          numeric: true,
+        }) ||
+        a.bNode.name.localeCompare(b.bNode.name, "zh-CN", { numeric: true }),
+    );
     $("graphLinks").innerHTML =
-      shownGroups
-        .map(
-          (g) =>
-            `<tr><td><button class="link-button" data-node="${esc(g.a)}">${esc(g.aNode.name)}</button><small>${g.members.map((m) => esc(m.edge.aPort)).join("<br>")}</small></td><td><button class="link-button" data-node="${esc(g.b)}">${esc(g.bNode.name)}</button><small>${g.members.map((m) => esc(m.edge.bPort)).join("<br>")}</small></td><td><button class="link-button" data-link="${esc(g.id)}">${esc(g.aNode.name)} → ${esc(g.bNode.name)}：${T.flow(g.forward)}</button><br><span>${esc(g.bNode.name)} → ${esc(g.aNode.name)}：${T.flow(g.reverse)}</span><small>${esc(g.spec)}</small></td><td>${esc(evidence(g).text)}</td></tr>`,
-        )
-        .join("") || '<tr><td colspan="4">此范围没有已保存的连线。</td></tr>';
+      sorted
+        .map((g) => {
+          const cell = (k) =>
+            '<td><button class="link-button" data-node="' +
+            esc(g[k]) +
+            '" title="' +
+            esc(g.members.map((m) => m.edge[k + "Port"]).join("、")) +
+            '">' +
+            esc(g[k + "Node"].name) +
+            "</button></td>";
+          const rate = (flow) =>
+            '<td><button class="link-button" data-link="' +
+            esc(g.id) +
+            '">' +
+            esc(flow) +
+            "</button></td>";
+          const label =
+            g.status === "partial"
+              ? g.up + "/" + g.count + " 已连接"
+              : status[g.status];
+          const time = g.observers[0]?.at;
+          return (
+            "<tr>" +
+            cell("a") +
+            cell("b") +
+            '<td class="route-' +
+            g.status +
+            '">' +
+            label +
+            "</td><td>" +
+            esc(g.spec) +
+            "</td>" +
+            rate(g.forwardLabel) +
+            rate(g.reverseLabel) +
+            "<td>" +
+            esc(T.percent(g.utilization)) +
+            '</td><td title="采样端在用成员的错误增量">' +
+            (g.errorDelta ?? "—") +
+            '</td><td title="' +
+            esc(sourceSummary(g)) +
+            '">' +
+            (time ? esc(date(time).slice(11, 19)) : "—") +
+            "</td><td>" +
+            esc(evidence(g).text) +
+            "</td></tr>"
+          );
+        })
+        .join("") || '<tr><td colspan="10">此范围没有已保存的连线。</td></tr>';
   }
   function showNode(id) {
+    canvas.highlight({ kind: "node", id });
     const n = model.nodes.find((n) => n.id === id);
     if (!n) return;
     detail(true);
@@ -619,7 +407,7 @@
     bindEditors();
   }
   function sourceSummary(g) {
-    if (!g.observers.length) return "没有同一观察端的完整流量样本";
+    if (!g.observers.length) return "缺少同一观察端的有效流量样本";
     const first = g.observers[0];
     return (
       first.node.name +
@@ -630,13 +418,14 @@
     );
   }
   function showLink(id) {
+    canvas.highlight({ kind: "link", id });
     const g = allGroups.find((g) => g.id === id);
     if (!g) return;
     detail(true);
     const ev = evidence(g);
     $("graphDetail").innerHTML =
       closeButton() +
-      `<h3>${esc(g.aNode.name)} ↔ ${esc(g.bNode.name)}</h3><p class="line-spec">${esc(g.spec)}${g.status === "partial" ? " · 部分成员断开" : g.status === "down" ? " · 接口报告断开" : ""}</p><div class="flow-readout"><span>${esc(g.aNode.name)} <span class="arrow">→</span> ${esc(g.bNode.name)}</span><strong>${T.flow(g.forward)}</strong></div><div class="flow-readout"><span>${esc(g.bNode.name)} <span class="arrow">→</span> ${esc(g.aNode.name)}</span><strong>${T.flow(g.reverse)}</strong></div><dl><dt>采样设备 / 端口 / 时间</dt><dd>${esc(sourceSummary(g))}</dd><dt>利用率（较高方向）</dt><dd>${Number.isFinite(g.utilization) ? g.utilization.toFixed(2) + "%" : "带宽或流量样本缺失"}</dd><dt>结构依据</dt><dd>${esc(ev.text)} · ${date(ev.at)}</dd><dt>说明</dt><dd>${g.count > 1 ? "两向分别汇总同一观察端的独立成员接口；没有把链路两端重复相加。" : "箭头指向接收端，数值为采样区间平均速率。"}</dd></dl><h3>成员与线路特征</h3>${g.members.map((m) => `<div class="link-member"><b>${esc(m.edge.aPort || "端口未登记")} ↔ ${esc(m.edge.bPort || "端口未登记")}</b><small>${esc(T.media[m.raw.medium] || "介质待确认")} · ${esc(m.raw.feature || m.raw.note || "无附加特征")}</small><button class="link-button" data-trend-group="${esc(g.id)}" data-trend-edge="${esc(m.raw.id)}">查看此接口历史</button>${editing ? ` <button class="link-button" data-edit-edge="${esc(m.raw.id)}">修改端口 / 特征</button>` : ""}</div>`).join("")}<div id="linkTrend"></div>`;
+      `<h3>${esc(g.aNode.name)} ↔ ${esc(g.bNode.name)}</h3><p class="line-spec">${esc(g.spec)}${g.status === "partial" ? " · 部分成员断开" : g.status === "down" ? " · 接口报告断开" : ""}</p><div class="flow-readout"><span>${esc(g.aNode.name)} <span class="arrow">→</span> ${esc(g.bNode.name)}</span><strong>${T.flow(g.forward)}</strong></div><div class="flow-readout"><span>${esc(g.bNode.name)} <span class="arrow">→</span> ${esc(g.aNode.name)}</span><strong>${T.flow(g.reverse)}</strong></div><dl><dt>采样设备 / 端口 / 时间</dt><dd>${esc(sourceSummary(g))}</dd><dt>运行成员估算带宽 / 较高方向占用</dt><dd>${g.activeMbps ? T.speed(g.activeMbps) + " · " : ""}${Number.isFinite(g.utilization) ? esc(T.percent(g.utilization)) : "暂不能可靠估算"}</dd><dt>采样端在用接口新增错误</dt><dd>${g.errorDelta == null ? "未取得可比样本" : g.errorDelta}</dd><dt>结构依据</dt><dd>${esc(ev.text)} · ${date(ev.at)}</dd><dt>说明</dt><dd>${g.count > 1 ? "两向分别汇总同一观察端的独立成员接口；没有把链路两端重复相加。" : "箭头指向接收端，数值为采样区间平均速率。"}</dd></dl><h3>成员与线路特征</h3>${g.members.map((m) => `<div class="link-member"><b>${esc(m.edge.aPort || "端口未登记")} ↔ ${esc(m.edge.bPort || "端口未登记")}</b><small>${esc(T.media[m.raw.medium] || "介质待确认")} · ${esc(m.raw.feature || m.raw.note || "无附加特征")}</small><button class="link-button" data-trend-group="${esc(g.id)}" data-trend-edge="${esc(m.raw.id)}">查看此接口历史</button>${editing ? ` <button class="link-button" data-edit-edge="${esc(m.raw.id)}">修改端口 / 特征</button>` : ""}</div>`).join("")}<div id="linkTrend"></div>`;
   }
   async function historyPlot(groupId, edgeId) {
     const token = ++detailToken,
@@ -807,7 +596,7 @@
       next.saved.version !== model.version
     )
       message("服务器拓扑版本已变化；请保存前核对，当前改动仍保留。");
-    draw(!cy);
+    draw(!drawn);
   }
   $("graphPanel").addEventListener("click", (evt) => {
     const node = evt.target.closest("[data-node]");
@@ -827,7 +616,6 @@
       void historyPlot(trend.dataset.trendGroup, trend.dataset.trendEdge);
     if (evt.target.closest("[data-close-detail]")) {
       detail(false);
-      cy?.elements().removeClass("dimmed");
     }
   });
   $("graphScope").onchange = () => {
@@ -867,11 +655,10 @@
   $("graphQuery").onkeydown = (evt) => {
     if (evt.key === "Enter") $("graphFind").click();
   };
-  $("graphFit").onclick = fit;
-  $("graphZoomIn").onclick = () =>
-    cy && cy.zoom(Math.min(2.5, cy.zoom() * 1.2));
-  $("graphZoomOut").onclick = () =>
-    cy && cy.zoom(Math.max(0.25, cy.zoom() / 1.2));
+  $("graphFit").onclick = () => canvas.fit();
+  $("graphReset").onclick = () => draw(true);
+  $("graphZoomIn").onclick = () => canvas.zoom(1.18);
+  $("graphZoomOut").onclick = () => canvas.zoom(1 / 1.18);
   $("editTopology").onclick = () => {
     if (!model) return;
     startEdit();
@@ -944,6 +731,7 @@
     };
   };
   $("cancelTopology").onclick = () => {
+    if (focus && !data.saved?.nodes?.some((n) => n.id === focus)) focus = null;
     model = clone(data.saved?.nodes?.length ? data.saved : draft());
     model.layouts = model.layouts || {};
     editing = false;
@@ -976,18 +764,18 @@
     }
     $("confirmTopologySave").disabled = true;
     try {
-      model.confirmed = $("topologyConfirmed").checked;
+      const proposed = { ...model, confirmed: $("topologyConfirmed").checked };
       const response = await fetch("api/topology", {
           method: "PUT",
           headers: {
             "Content-Type": "application/json",
             "X-Topology-Key": key,
           },
-          body: JSON.stringify(model),
+          body: JSON.stringify(proposed),
         }),
         value = await response.json();
       if (!response.ok) throw Error(value.error || "保存失败");
-      model = value;
+      model = clone(value);
       model.layouts = model.layouts || {};
       data.saved = value;
       data.onSaved?.(value);
@@ -1015,24 +803,14 @@
       event.returnValue = "";
     }
   });
-  window.addEventListener("ops-theme", () => {
-    if (cy) cy.style(styles());
-  });
-  window.addEventListener("resize", () => {
-    if (cy && !dragging && sizeCanvas()) cy.resize();
-  });
+  let pending = 0;
+  function resize() {
+    cancelAnimationFrame(pending);
+    pending = requestAnimationFrame(() => draw(false));
+  }
+  window.addEventListener("resize", resize);
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !dialog.open) detail(false);
   });
-  window.OpsTopology = {
-    update,
-    resize: () =>
-      requestAnimationFrame(() => {
-        if (!cy) draw(true);
-        else if (sizeCanvas()) {
-          cy.resize();
-          if (!dirty) fit(true);
-        }
-      }),
-  };
+  window.OpsTopology = { update, resize };
 })();

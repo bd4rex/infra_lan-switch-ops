@@ -119,7 +119,77 @@
     const aliases = rows.filter((row) => row.alias && row.alias === label);
     return aliases.length === 1 ? aliases[0] : null;
   }
+  function locationState(location, seed, summaryAt, now) {
+    const reports = Object.entries(location.reports || {});
+    const valid = reports.filter(([k, at]) => {
+      const src = seed?.sources?.[k];
+      return (
+        src?.pollStatus === "ok" &&
+        !src.apiIssue &&
+        fresh(summaryAt, 120, now) &&
+        fresh(at, 120, now) &&
+        fresh(src.observedAt, 120, now) &&
+        fresh(src.apiAt, 120, now)
+      );
+    });
+    const current = valid.length > 0;
+    const pair =
+      valid.length === 2 &&
+      Math.abs(Date.parse(valid[0][1]) - Date.parse(valid[1][1])) <= 600000;
+    return {
+      ...location,
+      current,
+      wasHint: !!location.accessHint,
+      accessHint: !!location.accessHint && pair,
+      near: !!location.near && pair,
+    };
+  }
+  function duration(seconds) {
+    if (!finite(seconds) || seconds < 0) return "未取得";
+    if (seconds < 60) return "不足 1 分钟";
+    const mins = Math.floor(seconds / 60),
+      hours = Math.floor(mins / 60),
+      days = Math.floor(hours / 24);
+    return days
+      ? days + " 天 " + (hours % 24) + " 小时"
+      : hours
+        ? hours + " 小时 " + (mins % 60) + " 分钟"
+        : mins + " 分钟";
+  }
+  // Only use an association count for a complete, unambiguous radio mapping.
+  function radioLoads(c) {
+    const out = new Map();
+    if (c.kind !== "h3c-ac" || c.retained) return out;
+    const required = [
+      "hh3cDot11StationAssociateEntry",
+      "hh3cDot11StationAPRelationEntry",
+      "hh3cDot11APRadioEntry",
+    ];
+    if (
+      !required.every((k) =>
+        c.coverage?.some((t) => t.table === k && t.status === "complete"),
+      )
+    )
+      return out;
+    const keys = new Set((c.radios || []).map((r) => r.id));
+    const devices = new Map();
+    for (const s of c.stations || []) {
+      if (s.retained || !s.associated || !s.apId || s.radio == null || !s.id)
+        return new Map();
+      const key = s.apId + "." + s.radio;
+      if (!keys.has(key) || (devices.has(s.id) && devices.get(s.id) !== key))
+        return new Map();
+      devices.set(s.id, key);
+    }
+    if (!devices.size) return out;
+    for (const id of keys) out.set(id, 0);
+    for (const k of devices.values()) out.set(k, out.get(k) + 1);
+    return out;
+  }
   const api = {
+    radioLoads,
+    duration,
+    locationState,
     finite,
     age,
     fresh,

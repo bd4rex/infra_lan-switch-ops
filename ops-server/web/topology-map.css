@@ -1,0 +1,466 @@
+/* Diagram labels are ordinary text, independent of the length or slope of the wire. */
+.compact-app #networkGraph {
+  --outbound: #1765ad;
+  --return: #057363;
+  --wire: #9bafbe;
+  position: relative;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background-color: var(--panel2);
+  background-image: radial-gradient(
+    circle at 1px 1px,
+    color-mix(in srgb, var(--line2) 60%, transparent) 0.7px,
+    transparent 0.9px
+  );
+  background-size: 18px 18px;
+  user-select: none;
+  scrollbar-width: thin;
+  cursor: grab;
+}
+[data-theme="dark"] .compact-app #networkGraph {
+  --outbound: #8bcfff;
+  --return: #7be0cd;
+  --wire: #698395;
+}
+.map-tray {
+  position: relative;
+  overflow: hidden;
+}
+.map-plane {
+  position: relative;
+  transform-origin: 0 0;
+}
+.map-paths,
+.map-cards,
+.map-tags {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.map-route,
+.map-arrow {
+  fill: none;
+  stroke: var(--wire);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.map-route.route-warn {
+  stroke-dasharray: 5 5;
+  stroke: var(--warn);
+}
+.map-route.route-down {
+  stroke-dasharray: 4 4;
+  stroke: var(--bad);
+}
+.map-send {
+  color: var(--outbound);
+}
+.map-back {
+  color: var(--return);
+}
+.map-arrow {
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
+.compact-app .map-node,
+.compact-app .map-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  min-width: 0;
+  line-height: 1.35;
+  background: var(--panel);
+  border-radius: 8px;
+  border: 1px solid var(--line2);
+  box-shadow: 0 2px 5px #253a4d09;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s,
+    opacity 0.15s;
+}
+.compact-app .map-node {
+  gap: 9px;
+  cursor: grab;
+  touch-action: none;
+  padding: 5px 7px;
+}
+.compact-app .map-node:hover,
+.compact-app .map-link:hover,
+.compact-app .map-selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 15%, transparent);
+  z-index: 3;
+  opacity: 1;
+}
+.map-node img {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  pointer-events: none;
+}
+.map-node .map-title {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+  text-align: left;
+}
+.map-node strong,
+.map-node small,
+.map-spec {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.map-node strong {
+  font-size: 14px;
+  letter-spacing: 0;
+  font-weight: 650;
+}
+.map-node small {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.map-node i.map-led {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  background: var(--dim);
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.map-node.up .map-led {
+  background: var(--ok);
+}
+.map-node.down .map-led {
+  background: var(--bad);
+}
+.compact-app .map-node.down,
+.compact-app .map-link.is-down {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+.compact-app .map-root {
+  background: color-mix(in srgb, var(--accent) 5%, var(--panel));
+  border-color: var(--accent);
+}
+.map-root strong {
+  font-size: 16px;
+}
+.map-root img {
+  width: 40px;
+  height: 40px;
+}
+.compact-app .map-leaf {
+  justify-content: start;
+  gap: 6px;
+  padding: 3px 7px;
+}
+.map-leaf .map-led {
+  margin-left: auto;
+}
+.map-leaf strong {
+  font-size: 12.5px;
+}
+.map-leaf img {
+  width: 24px;
+  height: 24px;
+}
+.compact-app .map-link {
+  border-radius: 6px;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 4px;
+  cursor: pointer;
+  border-color: var(--line);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.map-link .map-spec {
+  color: var(--muted);
+  font-size: 11.5px;
+  background: var(--panel2);
+  max-width: 100%;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-weight: 500;
+}
+.is-partial .map-spec {
+  color: var(--warn);
+  background: var(--warning-bg);
+}
+.is-down .map-spec {
+  color: var(--bad);
+  background: var(--danger-bg);
+}
+.map-flow {
+  display: flex;
+  align-items: center;
+  line-height: 1.25;
+  gap: 6px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.map-flow b {
+  font-size: 16px;
+  line-height: 1;
+}
+
+.compact-app .map-link.split {
+  padding: 3px;
+  gap: 0;
+  font-size: 12px;
+}
+.compact-app .map-link.map-leaf,
+.compact-app .map-link.map-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  justify-items: center;
+  gap: 0;
+  padding: 1px 0;
+  border-radius: 4px;
+  font-size: 11px;
+}
+.map-leaf .map-spec {
+  grid-column: span 2;
+  background: transparent;
+  font-size: 10.5px;
+  padding: 0;
+}
+.compact-app .map-link.map-row {
+  grid-template-columns: 1fr 1fr 1fr;
+  padding: 4px;
+  max-width: 95%;
+  height: 28px;
+}
+.map-row .map-spec {
+  font-size: 11px;
+  padding: 1px 0;
+}
+.map-leaf .map-flow,
+.map-row .map-flow {
+  gap: 2px;
+}
+.map-leaf .map-flow b,
+.map-row .map-flow b {
+  font-size: 13px;
+}
+.map-other {
+  opacity: 0.34;
+}
+.map-dragging,
+.map-dragging .map-node {
+  cursor: grabbing;
+}
+.compact-app .graph-layout.inspector-left > .graph-detail {
+  left: 10px;
+  right: auto;
+}
+.compact-app .graph-layout > .graph-detail {
+  width: min(338px, calc(100% - 20px));
+  box-shadow: 0 5px 24px #14273f1f;
+}
+.compact-app .graph-footer,
+.compact-app .graph-table summary {
+  font-size: 11.5px;
+}
+.compact-app .graph-panel {
+  border-radius: 8px;
+  padding: 10px;
+  margin: 6px 0;
+}
+.compact-app .graph-tools {
+  margin-bottom: 9px;
+  gap: 8px;
+}
+.compact-app .graph-tools label,
+.compact-app .graph-tools button {
+  font-size: 12px;
+}
+.compact-app .graph-tools .graph-search {
+  flex-basis: 210px;
+  max-width: 210px;
+}
+.compact-app #graphFind {
+  color: var(--panel);
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.compact-app .graph-panel #graphZoomIn,
+.compact-app .graph-panel #graphZoomOut {
+  width: 28px;
+  padding: 0;
+  font-size: 16px;
+}
+@media (max-width: 1100px) {
+  .compact-app .graph-tools {
+    gap: 5px;
+  }
+  .compact-app .graph-tools .graph-search {
+    flex-basis: 175px;
+  }
+  .map-node strong {
+    font-size: 13px;
+  }
+}
+@media (max-width: 760px) {
+  .compact-app .graph-panel {
+    padding: 6px;
+  }
+  .compact-app .graph-tools label,
+  .compact-app .graph-tools button,
+  .compact-app .graph-footer {
+    font-size: 11px;
+  }
+  .compact-app .graph-tools .graph-search {
+    flex-basis: 140px;
+    flex-grow: 1;
+  }
+  .compact-app .graph-footer .legend-direction {
+    gap: 4px 7px;
+  }
+}
+.compact-app .map-load {
+  font-size: 10.5px;
+  color: var(--muted);
+  padding-top: 3px;
+  border-top: 1px solid var(--line);
+  width: 90%;
+  font-weight: 450;
+}
+.compact-app .map-warning {
+  color: var(--bad);
+}
+.compact-app .map-route {
+  stroke-width: 1.5;
+}
+.compact-app .map-node:not(.map-root) {
+  gap: 6px;
+}
+@media (max-width: 1120px) {
+  .map-node:not(.map-root) img {
+    width: 26px;
+    height: 26px;
+  }
+  .map-node:not(.map-root) strong {
+    font-size: 12px;
+  }
+}
+@media (max-width: 960px) {
+  .map-node:not(.map-root) img {
+    width: 24px;
+    height: 24px;
+  }
+  .compact-app .map-node:not(.map-root) {
+    padding-inline: 3px;
+    gap: 4px;
+  }
+}
+.compact-app .graph-table .scroller {
+  overflow: auto;
+  max-height: 350px;
+}
+.compact-app .graph-table table {
+  min-width: 850px;
+  margin-top: 5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.compact-app .graph-table th,
+.compact-app .graph-table td {
+  font-size: 11.5px;
+  line-height: 17px;
+  padding: 4px 10px;
+}
+.compact-app .graph-table .link-button {
+  line-height: 17px;
+  padding: 0;
+  border: 0;
+  font-size: inherit;
+  color: var(--blue);
+  background: none;
+}
+.compact-app .graph-table td:nth-child(6) button,
+.compact-app .route-up {
+  color: var(--ok);
+}
+.compact-app .route-partial,
+.compact-app .route-unknown {
+  color: var(--warn);
+}
+.compact-app .route-down {
+  color: var(--bad);
+}
+.compact-app .graph-table summary {
+  font-weight: 600;
+  color: var(--text);
+}
+.compact-app .graph-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--panel2);
+}
+.compact-app .map-node.map-leaf strong {
+  white-space: normal;
+  line-height: 1.18;
+  max-height: 2.36em;
+  overflow-wrap: anywhere;
+}
+.compact-app .map-node.map-leaf strong:only-child {
+  font-size: 11.5px;
+}
+.compact-app .graph-detail .close-graph-detail {
+  float: right;
+}
+.compact-app #v-overview #networkGraph,
+.compact-app #v-topology #networkGraph {
+  min-height: 300px;
+}
+.compact-app .graph-table .scroller {
+  margin: 0;
+}
+.compact-app .graph-table table {
+  margin-top: 2px;
+}
+.compact-app .graph-table td,
+.compact-app .graph-table th {
+  padding-block: 3px;
+}
+.compact-app .graph-footer,
+.compact-app .graph-table {
+  margin-top: 4px;
+}
+.compact-app .graph-table .link-button {
+  padding-inline: 2px;
+}
+.compact-app .graph-table td:first-child,
+.compact-app .graph-table td:nth-child(2) {
+  font-weight: 550;
+}
+body.compact-app[data-view="topology"] > main {
+  padding-bottom: 2px;
+}
+.compact-app[data-view="topology"] .graph-panel {
+  margin-bottom: 2px;
+}
+.compact-app .graph-table .scroller table {
+  margin: 0;
+}
+.compact-app .graph-table summary {
+  padding-block: 2px;
+}
+.compact-app .graph-layout > .graph-detail .flow-readout {
+  flex-wrap: wrap;
+}
+.compact-app .graph-layout > .graph-detail .flow-readout strong {
+  font-size: 13px;
+}

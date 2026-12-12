@@ -31,8 +31,10 @@ const rate = (v) =>
           ? (v / 1e3).toFixed(1) + " Kbps"
           : Math.round(v) + " bps";
 const badge = (s, t = "muted") => `<span class="badge ${t}">${esc(s)}</span>`;
+const displayName = (n) =>
+  vm.saved?.nodes?.find((x) => x.sourceName === n)?.name || n;
 const dev = (n) =>
-  `<button class="link-button" data-device="${esc(n)}">${esc(n)}</button>`;
+  `<button class="link-button" data-device="${esc(n)}" title="${esc(n)}">${esc(displayName(n))}</button>`;
 const vm = {
   index: null,
   current: null,
@@ -154,6 +156,7 @@ async function refresh() {
     const paths = {
         index: "data/index.json",
         events: "data/events.json",
+        health: "data/health.json",
         rollup: "data/rollup.json",
         relations: "data/relations/other-devices.json",
         telemetry: "data/telemetry.json",
@@ -178,17 +181,34 @@ async function refresh() {
     for (const k of ["rollup", "relations", "telemetry", "wireless", "saved"])
       if (d[k]) vm[k] = d[k];
     if (d.events) vm.events = d.events.events || [];
-    const missing = ["events", "relations", "telemetry", "wireless"].filter(
-      (k) => vm.optional[k],
-    );
+    const missing = [
+      "events",
+      "relations",
+      "telemetry",
+      "wireless",
+      "saved",
+      "health",
+    ].filter((k) => vm.optional[k]);
+    const alarm =
+      d.health?.ok === 0 &&
+      (M.fresh(d.health.ts) || d.health.ts === vm.current.ts);
     notice(
-      missing.length
-        ? "部分来源未取得：" +
+      (alarm
+        ? "基础巡检告警 · " +
+          (d.health.reason || "在线设备低于阈值") +
+          " · 连续 " +
+          (d.health.fail || 1) +
+          " 轮。 "
+        : "") +
+        (missing.length
+          ? "部分来源未取得：" +
             missing
               .map(
                 (k) =>
                   ({
                     events: "事件",
+                    health: "巡检告警",
+                    saved: "保存的拓扑",
                     relations: "连接关系",
                     telemetry: "详细指标",
                     wireless: "无线",
@@ -196,7 +216,8 @@ async function refresh() {
               )
               .join("、") +
             "。保留原采样时间，缺测不表示正常。"
-        : "",
+          : ""),
+      alarm ? "error" : "warn",
     );
     render();
     $("refreshStatus").textContent = "采样 " + ago(vm.current.ts);
@@ -227,8 +248,8 @@ function render() {
   compareOptions();
   void compare();
   window.OpsTopology?.update({
-    relations: vm.relations,
-    telemetry: vm.telemetry,
+    relations: vm.optional.relations ? null : vm.relations,
+    telemetry: vm.optional.telemetry ? null : vm.telemetry,
     current: vm.failed ? null : vm.current,
     saved: vm.saved,
     onSaved: (d) => (vm.saved = d),
@@ -329,68 +350,111 @@ function priorities() {
         current: !vm.optional.wireless && !c.retained && M.fresh(c.seenAt, 20),
       })),
     ),
-    ports = ds.flatMap((d) =>
-      (d.interfaces?.rows || []).map((p) => ({ ...p, device: d.name })),
-    ),
-    known = ports.filter((p) => {
-      const d = ds.find((d) => d.name === p.device);
-      const rel = vm.relations?.nodes?.find((n) => n.name === p.device);
-      return (
-        !vm.optional.telemetry &&
-        !d.retained &&
-        M.fresh(d.seenAt, 20) &&
-        (rel?.tier === 0 || rel?.tier === 1) &&
-        (M.finite(p.rxBps) || M.finite(p.txBps)) &&
-        (vm.relations?.edges || []).some(
-          (x) =>
-            x.kind === "lldp" &&
-            ((x.a === rel.id && x.aPort === p.name) ||
-              (x.b === rel.id && x.bPort === p.name)),
+    structure = vm.saved?.nodes?.length ? vm.saved : vm.relations,
+    backbone = new Set(
+      (structure?.nodes || [])
+        .filter(
+          (n) =>
+            (Number.isInteger(n.tier) && n.tier <= 1) ||
+            /控制器/.test(n.role || ""),
         )
-      );
-    }),
-    top = known
+        .map((n) => n.id),
+    ),
+    links = TopologyData.groups(
+      structure?.nodes || [],
+      (structure?.edges || []).filter(
+        (e) =>
+          (!e.kind || e.kind === "lldp") &&
+          backbone.has(e.a) &&
+          backbone.has(e.b),
+      ),
+      vm.optional.telemetry ? null : vm.telemetry,
+    ),
+    top = links
+      .filter((g) => M.finite(g.forward) || M.finite(g.reverse))
       .sort(
         (a, b) =>
-          Math.max(b.rxBps || 0, b.txBps || 0) -
-          Math.max(a.rxBps || 0, a.txBps || 0),
-      )
-      .slice(0, 2),
-    fw = ds.filter((d) => d.kind === "firewall"),
-    health = ds.filter(
-      (d) => !d.retained && M.fresh(d.seenAt, 20) && d.alerts?.length,
+          Math.max(b.forward || 0, b.reverse || 0) -
+          Math.max(a.forward || 0, a.reverse || 0),
+      )[0],
+    goodAC = cs.filter(
+      (c) => !vm.optional.wireless && M.fresh(c.seenAt, 20) && !c.retained,
     ),
-    validDs = ds.filter((d) => !d.retained && M.fresh(d.seenAt, 20));
+    validDs = ds.filter(
+      (d) => !vm.optional.telemetry && !d.retained && M.fresh(d.seenAt, 20),
+    ),
+    health = validDs.filter((d) => d.alerts?.length),
+    findings = health.reduce((total, d) => total + d.alerts.length, 0);
   const chip = (title, href, value, hint, state = "") =>
     `<a class="priority-chip" href="${href}"${state ? ' data-state="' + state + '"' : ""}><span>${title}</span><b>${value}</b><small>${hint}</small></a>`;
   $("priorityGroups").innerHTML =
     chip(
       "核心 / 上联",
       "#topology",
-      top.length
-        ? rate(Math.max(top[0].rxBps || 0, top[0].txBps || 0))
+      top
+        ? TopologyData.flow(Math.max(top.forward || 0, top.reverse || 0))
         : "待采样",
-      "最高方向速率",
+      top
+        ? esc(
+            top.forward >= top.reverse
+              ? top.aNode.name + " → " + top.bNode.name
+              : top.bNode.name + " → " + top.aNode.name,
+          )
+        : "骨干峰值",
     ) +
     chip(
       "无线",
       "wireless.html",
-      aps.filter((a) => a.current && a.online === true).length + " AP 在线",
-      cs
-        .filter((c) => M.fresh(c.seenAt, 20) && !c.retained)
-        .reduce(
-          (sum, c) =>
-            sum + (c.stations || []).filter((s) => s.associated).length,
-          0,
-        ) + " 条关联",
+      goodAC.length
+        ? aps.filter((a) => a.current && a.online === true).length +
+            " AP 在线" +
+            (goodAC.length < cs.length ? "（部分）" : "")
+        : "待更新",
+      !goodAC.length
+        ? "缺少有效采样"
+        : goodAC.reduce(
+            (sum, c) =>
+              sum + (c.stations || []).filter((s) => s.associated).length,
+            0,
+          ) + " 条关联",
     ) +
     chip(
       "设备健康",
       "#devices",
-      health.length + " 条提示",
-      validDs.length + "/" + ds.length + " 详细采样",
+      validDs.length ? health.length + " 台 · " + findings + " 条" : "待更新",
+      validDs.length + "/" + ds.length + " 已采样",
+      "hardware",
     ) +
     chip("互联网出口", "#about", "待接入", "后续补充");
+}
+function hardwareText(name) {
+  const messages = {
+    sfpRecvError: "光模块接收异常",
+    sfpSendError: "光模块发送异常",
+    sfpBothError: "光模块收发异常",
+    sensorError: "传感器异常",
+    psuError: "电源异常",
+    fanError: "风扇异常",
+    stackError: "堆叠异常",
+    poeError: "PoE 异常",
+    bad: "传感器异常",
+    warning: "传感器预警",
+  };
+  const d = vm.telemetry?.devices?.find((x) => x.name === name);
+  const labels = [
+    ...new Set((d?.alerts || []).map((a) => messages[a.value] || a.value)),
+  ];
+  return labels.join("、") + " · " + (d?.alerts?.length || 0) + " 条";
+}
+function hardwareAlert(name) {
+  const d = vm.telemetry?.devices?.find((x) => x.name === name);
+  return (
+    !vm.optional.telemetry &&
+    d &&
+    !d.retained &&
+    M.fresh(d.seenAt, 20) &&
+    d.alerts?.length
+  );
 }
 function devices() {
   if (!vm.current) {
@@ -416,16 +480,25 @@ function devices() {
       (r) =>
         (!area || r.b.area === area) &&
         (!s ||
-          (s === "attention"
-            ? ["offline", "persistent"].includes(r.st.key)
-            : s === "normal"
-              ? ["online", "normal"].includes(r.st.key)
-              : s === r.st.key)) &&
+          (s === "hardware"
+            ? hardwareAlert(r.b.n)
+            : s === "attention"
+              ? ["offline", "persistent"].includes(r.st.key)
+              : s === "change"
+                ? ["change", "recovered"].includes(r.st.key)
+                : s === "normal"
+                  ? ["online", "normal"].includes(r.st.key)
+                  : s === r.st.key)) &&
         (!q ||
           M.norm(
-            [r.b.n, r.b.model, r.b.area, r.node?.address, r.node?.role].join(
-              " ",
-            ),
+            [
+              r.b.n,
+              displayName(r.b.n),
+              r.b.model,
+              r.b.area,
+              r.node?.address,
+              r.node?.role,
+            ].join(" "),
           ).includes(q)),
     );
   all.sort(
@@ -442,7 +515,7 @@ function devices() {
     all
       .map(
         (r) =>
-          `<tr><td>${dev(r.b.n)}<small class="mono">${esc(r.node?.address || "地址未取得")}</small></td><td>${esc(r.b.area || "未登记")}<small>${esc(r.node?.role || r.b.role || r.b.model)}</small></td><td>${badge(r.st.label, r.st.tone)}</td><td>${esc(reason(r))}</td><td class="num">${num(r.b.port_up)} / ${num(r.b.ports)}</td><td><a href="other-devices.html?${r.node ? "device=" + encodeURIComponent(r.node.id) : "q=" + encodeURIComponent(r.b.n)}">连接位置</a></td></tr>`,
+          `<tr><td>${dev(r.b.n)}<small class="mono">${esc(r.node?.address || "地址未取得")}</small></td><td>${esc(r.b.area || "未登记")}<small>${esc(r.node?.role || r.b.role || r.b.model)}</small></td><td>${badge(r.st.label, r.st.tone)}</td><td>${hardwareAlert(r.b.n) ? badge(hardwareText(r.b.n), "warning") + (r.st.key === "normal" ? "" : " " + esc(reason(r))) : esc(reason(r))}</td><td class="num">${num(r.b.port_up)} / ${num(r.b.ports)}</td><td><a href="other-devices.html?${r.node ? "device=" + encodeURIComponent(r.node.id) : "q=" + encodeURIComponent(r.b.n)}">连接位置</a></td></tr>`,
       )
       .join("") ||
     '<tr><td colspan="6" class="empty">没有匹配设备，试试重置筛选。</td></tr>';
@@ -624,7 +697,7 @@ function tables(d) {
     )
     .join("");
 }
-function healthSummary(d) {
+function healthSummary(d, current = true) {
   if (!d) return "";
   const values = Object.values(d.tables || {})
     .flatMap((t) => t.rows || [])
@@ -654,9 +727,11 @@ function healthSummary(d) {
       "wlsxSysExtCpuUsedPercent",
     ]),
     mem = peak(["hh3cEntityExtMemUsage", "wlsxSysExtMemoryUsedPercent"]);
-  return `<dl class="meta-grid"><div><dt>CPU（实体中最高值）</dt><dd>${cpu}</dd></div><div><dt>内存使用率</dt><dd>${mem}</dd></div><div><dt>设备温度（已取得最高值）</dt><dd>${temps.length ? Math.max(...temps) + " °C" : "未取得，请查看各传感器原值"}</dd></div><div><dt>本轮健康提示</dt><dd>${d.alerts?.length ? d.alerts.map((a) => esc(a.value) + " · " + esc(a.index)).join("<br>") : "暂无已解析的异常提示；缺测项另列"}</dd></div></dl>`;
+  return `<dl class="meta-grid"><div><dt>CPU（实体中最高值）</dt><dd>${cpu}</dd></div><div><dt>内存使用率</dt><dd>${mem}</dd></div><div><dt>设备温度（已取得最高值）</dt><dd>${temps.length ? Math.max(...temps) + " °C" : "未取得，请查看各传感器原值"}</dd></div><div><dt>${current ? "本轮" : "上次"}健康提示</dt><dd>${d.alerts?.length ? d.alerts.map((a) => esc(a.value) + " · " + esc(a.index)).join("<br>") : "暂无已解析的异常提示；缺测项另列"}</dd></div></dl>`;
 }
+let portRequest = 0;
 async function inspectPort(device, port) {
+  const request = ++portRequest;
   if (!port) return;
   const host = $("portInspector");
   const labels = {
@@ -697,26 +772,43 @@ async function inspectPort(device, port) {
     );
     if (!r.ok) throw Error();
     const d = await r.json();
-    if (vm.drawer !== device || !$("portHistoryStatus")) return;
+    if (
+      request !== portRequest ||
+      vm.drawer !== device ||
+      !$("portHistoryStatus")
+    )
+      return;
     window.OpsCharts?.draw("portHistoryChart", d.points || []);
     $("portHistoryStatus").textContent = d.points.length
       ? d.points.length + " 个真实采样点；无效区间保持断开。"
       : "尚无历史，后续采样将持续保存。";
   } catch {
-    if ($("portHistoryStatus"))
+    if (
+      request === portRequest &&
+      vm.drawer === device &&
+      $("portHistoryStatus")
+    )
       $("portHistoryStatus").textContent = "历史暂未取得。";
   }
 }
 function openDevice(name, show = true) {
   const r = rows().find((x) => x.b.n === name);
   if (!r) return;
+  portRequest++;
   vm.drawer = name;
   const d = (vm.telemetry?.devices || []).find((x) => x.name === name),
     b = r.b,
     n = r.node,
+    detailedNow =
+      d && !vm.optional.telemetry && !d.retained && M.fresh(d.seenAt, 20),
     ports = d?.interfaces?.rows || [];
-  $("drawerName").textContent = name;
-  $("drawerSubtitle").textContent = [n?.role || b.role, b.model, n?.address]
+  $("drawerName").textContent = displayName(name);
+  $("drawerSubtitle").textContent = [
+    displayName(name) !== name ? name : null,
+    n?.role || b.role,
+    b.model,
+    n?.address,
+  ]
     .filter(Boolean)
     .join(" · ");
   const fields = [
@@ -731,7 +823,7 @@ function openDevice(name, show = true) {
     ["活跃 / 全部端口", num(b.port_up) + " / " + num(b.ports)],
   ];
   $("drawerBody").innerHTML =
-    `<div class="status ${r.st.rank >= 3 ? "warn" : ""}">${esc(reason(r))}<br><span class="small">${advice(r)}${M.platform(b) ? " · 此型号平台计数不参与错误告警" : ""}</span></div><dl class="meta-grid">${fields.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl><div class="drawer-actions"><a href="other-devices.html?${n ? "device=" + encodeURIComponent(n.id) : "q=" + encodeURIComponent(name)}">连接与终端位置</a><a href="inventory.html?q=${encodeURIComponent(name)}">历史资产台账</a><button class="quiet-button" data-device-events="${esc(name)}">此设备的事件</button></div><section class="drawer-section"><h3>端口状态与流量</h3><p class="small">${d ? "详细采样 " + date(d.seenAt) + " · " + esc(quality(d.status)) : "详细采样尚未取得"} · RX/TX 为采样区间平均值。详情保留打开时的采样，可重新打开查看更新。</p><div class="toolbar"><label>筛选端口<input type="search" id="portQuery" placeholder="名称 / 备注"></label><label class="check"><input id="portActive" type="checkbox" checked>只看连接或有新增错误的端口</label></div><div class="scroller"><table><thead><tr><th>端口 / 备注</th><th>状态 / 速率</th><th>RX / TX</th><th>错误增量 / 丢弃</th></tr></thead><tbody id="portRows"></tbody></table></div><div id="portInspector"></div></section><section class="drawer-section"><h3>设备基本信息与健康</h3>${healthSummary(d)}${tables(d)}</section><section class="drawer-section"><h3>最近的事件</h3>${
+    `<div class="status ${r.st.rank >= 3 || hardwareAlert(name) ? "warn" : ""}">${hardwareAlert(name) ? esc(hardwareText(name)) + (r.st.key === "normal" ? "" : " · " + esc(reason(r))) : esc(reason(r))}<br><span class="small">${advice(r)}${M.platform(b) ? " · 此型号平台计数不参与错误告警" : ""}</span></div><dl class="meta-grid">${fields.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl><div class="drawer-actions"><a href="other-devices.html?${n ? "device=" + encodeURIComponent(n.id) : "q=" + encodeURIComponent(name)}">连接与终端位置</a><a href="inventory.html?q=${encodeURIComponent(name)}">历史资产台账</a><button class="quiet-button" data-device-events="${esc(name)}">此设备的事件</button></div><section class="drawer-section"><h3>端口状态与流量</h3><p class="small">${d ? (detailedNow ? "详细采样 " : "当前缺测，以下为历史采样 ") + date(d.seenAt) + " · " + esc(quality(d.status)) : "详细采样尚未取得"} · RX/TX 为采样区间平均值。详情保留打开时的采样，可重新打开查看更新。</p><div class="toolbar"><label>筛选端口<input type="search" id="portQuery" placeholder="名称 / 备注"></label><label class="check"><input id="portActive" type="checkbox" checked>只看连接或有新增错误的端口</label></div><div class="scroller"><table><thead><tr><th>端口 / 备注</th><th>状态 / 速率</th><th>RX / TX</th><th>错误增量 / 丢弃</th></tr></thead><tbody id="portRows"></tbody></table></div><div id="portInspector"></div></section><section class="drawer-section"><h3>设备基本信息与健康</h3>${healthSummary(d, detailedNow)}${tables(d)}</section><section class="drawer-section"><h3>最近的事件</h3>${
       vm.events
         .filter((e) => e.n === name && e.type !== "平台计数")
         .slice(0, 8)
@@ -755,7 +847,7 @@ function openDevice(name, show = true) {
         )
         .map(
           (p) =>
-            `<tr><td class="mono"><button class="link-button" data-port="${esc(p.name)}">${esc(p.name)}</button><small>${esc(p.alias)}</small></td><td>${badge(p.oper === 1 ? "连接" : p.oper === 2 ? "断开" : "未知", p.oper === 1 ? "good" : "muted")}<small>${num(p.speedMbps)} Mbps · ${p.admin === 1 ? "已启用" : p.admin === 2 ? "已禁用" : "启用状态未知"}</small></td><td class="mono">${rate(p.rxBps)}<small>TX ${rate(p.txBps)}</small></td><td>${num(p.deltaInErrors)} / ${num(p.deltaOutErrors)}<small>丢弃 ${num(p.deltaInDiscards)} / ${num(p.deltaOutDiscards)} · ${esc(p.rateReason || "")}</small></td></tr>`,
+            `<tr><td class="mono"><button class="link-button" data-port="${esc(p.name)}">${esc(p.name)}</button><small>${esc(p.alias)}</small></td><td>${!detailedNow ? badge("状态待核", "warning") : badge(p.oper === 1 ? "连接" : p.oper === 2 ? "断开" : "未知", p.oper === 1 ? "good" : "muted")}<small>${num(p.speedMbps)} Mbps · ${p.admin === 1 ? "已启用" : p.admin === 2 ? "已禁用" : "启用状态未知"}</small></td><td class="mono">${detailedNow ? rate(p.rxBps) : "—"}<small>TX ${detailedNow ? rate(p.txBps) : "—"}</small></td><td>${num(p.deltaInErrors)} / ${num(p.deltaOutErrors)}<small>丢弃 ${num(p.deltaInDiscards)} / ${num(p.deltaOutDiscards)} · ${esc(p.rateReason || "")}</small></td></tr>`,
         )
         .join("") ||
       '<tr><td colspan="4" class="empty">没有符合条件的有效端口样本。</td></tr>';

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN" data-theme="light">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -11,11 +11,12 @@
     <script src="charts.js" defer></script>
     <script src="ops-model.js" defer></script>
     <script src="shell.js" defer></script>
-    <script src="vendor/cytoscape.min.js" defer></script>
     <script src="topology-data.js" defer></script>
+    <script src="topology-map.js" defer></script>
     <script src="topology-view.js" defer></script>
     <script src="dashboard.js" defer></script>
     <link rel="stylesheet" href="compact.css" />
+    <link rel="stylesheet" href="topology-map.css" />
   </head>
   <body data-page="dashboard">
     <main id="main">
@@ -91,6 +92,7 @@
             >状态<select id="deviceState">
               <option value="">全部状态</option>
               <option value="attention">需关注</option>
+              <option value="hardware">硬件提示</option>
               <option value="offline">不可达</option>
               <option value="persistent">持续变化</option>
               <option value="change">本轮变化</option>
@@ -327,15 +329,16 @@
             id="graphDevices"
           ></datalist></label
         ><button id="graphFind">定位</button
-        ><button id="graphFit">适应画布</button
+        ><button id="graphReset">标准视图</button
+        ><button id="graphFit" title="缩放至完整范围">全图</button
         ><button id="graphZoomIn" aria-label="放大拓扑">＋</button
         ><button id="graphZoomOut" aria-label="缩小拓扑">−</button>
       </div>
       <div class="graph-layout">
         <div
           id="networkGraph"
-          role="img"
-          aria-label="可拖动网络拓扑。箭头指向该流量的接收端；也可用下方链路表查看明细。"
+          role="group"
+          aria-label="网络拓扑，选择设备或链路可查看明细"
         ></div>
         <aside class="graph-detail" id="graphDetail">
           <h3>从骨干开始</h3>
@@ -349,15 +352,21 @@
         ><span id="graphStatus" role="status">读取关系数据…</span>
       </div>
       <details class="graph-table">
-        <summary>查看当前图中的链路明细（可用键盘）</summary>
+        <summary>链路明细</summary>
         <div class="scroller">
           <table>
             <thead>
               <tr>
-                <th>观察设备 / 端口</th>
-                <th>另一端 / 端口</th>
-                <th>两个方向的平均流量</th>
-                <th>证据</th>
+                <th>A 端设备</th>
+                <th>B 端设备</th>
+                <th>运行状态</th>
+                <th>线路规格</th>
+                <th>A → B</th>
+                <th>B → A</th>
+                <th>占用</th>
+                <th>新增错误</th>
+                <th>采样时间</th>
+                <th>关系依据</th>
               </tr>
             </thead>
             <tbody id="graphLinks"></tbody>

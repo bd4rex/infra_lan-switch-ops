@@ -114,11 +114,25 @@
     return [...grouped.values()].map((g) => {
       delete g.seen;
       g.count = g.members.length;
-      const usable = (side) =>
-        g.members.every((m) => m[side].fresh && m[side].port) &&
+      const distinct = (side) =>
+        g.members.every((m) => m[side].port?.index != null) &&
         new Set(g.members.map((m) => m[side].port.index)).size === g.count;
+      const usable = (side) =>
+        distinct(side) && g.members.every((m) => m[side].fresh);
+      // Never carry a down member's last sample into the load of the surviving members.
+      const states = g.members.map((m) => {
+        const current = [m.A, m.B]
+          .filter((ep) => ep.fresh && [1, 2, 6, 7].includes(ep.port?.oper))
+          .map((ep) => ep.port.oper);
+        if (current.includes(1) && current.some((x) => x !== 1)) return null;
+        return current[0] ?? null;
+      });
+      const down = (i) => [2, 6, 7].includes(states[i]);
+      const active = g.members.filter((m, i) => !down(i));
       const complete = (side, field) =>
-        usable(side) && g.members.every((m) => finite(m[side].port[field]));
+        usable(side) &&
+        active.length > 0 &&
+        active.every((m) => finite(m[side].port[field]));
       const score = (side) =>
         Number(complete(side, "rxBps")) + Number(complete(side, "txBps"));
       const side =
@@ -127,27 +141,36 @@
       g.observerSide = side;
       g.forward =
         side && complete(side, side === "A" ? "txBps" : "rxBps")
-          ? g.members.reduce(
+          ? active.reduce(
               (v, m) => v + m[side].port[side === "A" ? "txBps" : "rxBps"],
               0,
             )
           : null;
       g.reverse =
         side && complete(side, side === "A" ? "rxBps" : "txBps")
-          ? g.members.reduce(
+          ? active.reduce(
               (v, m) => v + m[side].port[side === "A" ? "rxBps" : "txBps"],
               0,
             )
           : null;
-      const metadataSide = g.members.every(
-        (m) => finite(m.A.port?.speedMbps) && m.A.port.speedMbps > 0,
-      )
-        ? "A"
-        : g.members.every(
-              (m) => finite(m.B.port?.speedMbps) && m.B.port.speedMbps > 0,
-            )
-          ? "B"
-          : null;
+      const hasSpeeds = (k) =>
+        distinct(k) &&
+        g.members.every(
+          (m) => finite(m[k].port.speedMbps) && m[k].port.speedMbps > 0,
+        );
+      const metadataSide =
+        [side, "A", "B"].find((k) => k && usable(k) && hasSpeeds(k)) ||
+        ["A", "B"].find(hasSpeeds) ||
+        null;
+      const speedConflict = g.members.some(
+        (m) =>
+          m.A.fresh &&
+          m.B.fresh &&
+          m.A.port?.speedMbps > 0 &&
+          m.B.port?.speedMbps > 0 &&
+          m.A.port.speedMbps !== m.B.port.speedMbps,
+      );
+      g.historicalSpeed = !!metadataSide && !usable(metadataSide);
       const speeds = metadataSide
         ? g.members.map((m) => m[metadataSide].port.speedMbps)
         : [];
@@ -164,13 +187,7 @@
         g.count > 1 &&
         aggIds.length === g.count &&
         aggIds.every((v) => finite(v) && v > 0 && v === aggIds[0]);
-      const currentStates = g.members.map((m) =>
-          m.A.fresh && m.A.port
-            ? m.A.port.oper
-            : m.B.fresh && m.B.port
-              ? m.B.port.oper
-              : null,
-        ),
+      const currentStates = states,
         known = currentStates.filter((v) => [1, 2, 6, 7].includes(v));
       g.up = known.filter((v) => v === 1).length;
       g.down = known.filter((v) => [2, 6, 7].includes(v)).length;
@@ -214,11 +231,34 @@
       ]
         .filter(Boolean)
         .join(" · ");
+      if (speedConflict) g.spec += " · 速率不一致";
+      if (g.historicalSpeed) g.spec += " · 上次";
+      // This is an estimate using operational line rates. LACP membership alone cannot prove forwarding.
+      g.activeMbps =
+        !speedConflict &&
+        !g.historicalSpeed &&
+        ["up", "partial"].includes(g.status) &&
+        g.capacityMbps &&
+        (g.count === 1 || g.aggregate)
+          ? speeds.reduce(
+              (sum, value, i) => sum + (currentStates[i] === 1 ? value : 0),
+              0,
+            )
+          : null;
       g.utilization =
-        side && g.capacityMbps && (finite(g.forward) || finite(g.reverse))
-          ? (Math.max(g.forward || 0, g.reverse || 0) /
-              (g.capacityMbps * 1e6)) *
-            100
+        g.activeMbps && finite(g.forward) && finite(g.reverse)
+          ? (Math.max(g.forward, g.reverse) / (g.activeMbps * 1e6)) * 100
+          : null;
+      g.errorDelta =
+        side &&
+        complete(side, "deltaInErrors") &&
+        complete(side, "deltaOutErrors") &&
+        !M.platform(g.observers[0].device)
+          ? active.reduce(
+              (sum, m) =>
+                sum + m[side].port.deltaInErrors + m[side].port.deltaOutErrors,
+              0,
+            )
           : null;
       g.forwardLabel = g.status === "down" ? "DOWN" : flow(g.forward);
       g.reverseLabel = g.status === "down" ? "DOWN" : flow(g.reverse);
@@ -226,7 +266,9 @@
       return g;
     });
   }
-  const api = { groups, speed, flow, kind, media };
+  const percent = (v) =>
+    !finite(v) ? "—" : v > 0 && v < 0.01 ? "<0.01%" : v.toFixed(2) + "%";
+  const api = { groups, speed, flow, kind, media, percent };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.TopologyData = api;
 })(typeof window === "object" ? window : globalThis);

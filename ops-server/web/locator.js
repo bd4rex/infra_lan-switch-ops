@@ -48,6 +48,7 @@
   function nativeLive() {
     return (
       ["completed", "partial"].includes(vm.native?.attempt?.status) &&
+      !vm.errors.includes("native") &&
       live(vm.native?.finishedAt)
     );
   }
@@ -110,19 +111,18 @@
             ].join(" "),
           )
           .join(" "),
-        current =
-          live(r.last, 120) &&
-          live(vm.providers?.generatedAt, 120) &&
-          (r.locations || []).some((l) =>
-            Object.entries(l.reports || {}).some(([p, t]) => {
-              const source = seeds.get(l.seed)?.sources?.[p];
-              return (
-                source?.pollStatus === "ok" &&
-                !source.apiIssue &&
-                M.fresh(t, 120)
-              );
-            }),
-          );
+        updated =
+          !vm.errors.includes("records") &&
+          !vm.errors.includes("providers") &&
+          !vm.failed,
+        locations = (r.locations || []).map((l) =>
+          M.locationState(
+            l,
+            seeds.get(l.seed),
+            updated ? vm.providers?.generatedAt : null,
+          ),
+        ),
+        current = locations.some((l) => l.current);
       docs.push({
         id: "wired:" + r.id,
         kind: "wired",
@@ -135,7 +135,7 @@
         current,
         exact: [r.id, ident.mac, ...ips, n?.name].filter(Boolean),
         fields: [r.id, ident.mac, ...ips, n?.name, r.vendor, r.vlan, loc],
-        raw: r,
+        raw: { ...r, locations },
       });
     }
     // Enrich a wireless record with a registered name only through the provider's
@@ -172,6 +172,7 @@
           source: "无线关联",
           at: s.seenAt,
           current:
+            !vm.errors.includes("wireless") &&
             !c.retained &&
             !s.retained &&
             s.associated === true &&
@@ -202,6 +203,7 @@
           source: "控制器 AP 表",
           at: a.seenAt,
           current:
+            !vm.errors.includes("wireless") &&
             !c.retained &&
             !a.retained &&
             a.online === true &&
@@ -227,7 +229,7 @@
         "归属控制器：" +
         d.controller.name +
         " · " +
-        (d.raw.online === true
+        (d.current && d.raw.online === true
           ? "在线"
           : d.raw.online === false
             ? "离线"
@@ -235,9 +237,12 @@
       );
     if (d.kind === "wired") {
       const candidates = d.raw.locations?.filter((x) => x.accessHint) || [];
+      const visible = (d.raw.locations || []).filter(
+        (l) => $("historical").checked || l.current,
+      );
       return candidates.length
         ? "有 " + candidates.length + " 个接入方向线索"
-        : "在 " + (d.raw.locations?.length || 0) + " 个方向可见，末端待确认";
+        : "在 " + visible.length + " 个方向可见，末端待确认";
     }
     const edges = (vm.adj.get(d.raw.id) || []).filter(edgeLive),
       cand = edges.filter(
@@ -387,9 +392,10 @@
     const r = d.raw,
       seeds = new Map((vm.providers?.devices || []).map((s) => [s.key, s])),
       locs = (r.locations || [])
-        .slice()
+        .filter((l) => $("historical").checked || l.current)
         .sort(
           (a, b) =>
+            Number(b.current) - Number(a.current) ||
             Number(b.accessHint) - Number(a.accessHint) ||
             Number(b.near) - Number(a.near),
         );
@@ -419,7 +425,7 @@
             .map(([k, t]) => `<small>${e(k)} · ${date(t)}</small>`)
             .join(
               "",
-            )}</div>${badge(l.accessHint && d.current ? "接入方向线索" : "转发方向", l.accessHint && d.current ? "warning" : "muted")}</div>`;
+            )}</div>${badge(l.accessHint ? "接入方向线索" : !l.current ? "历史留存" : l.wasHint ? "接入口待核" : "转发方向", l.accessHint ? "warning" : "muted")}</div>`;
         })
         .join(
           "",
@@ -466,9 +472,7 @@
             ],
             [
               "关联时长",
-              typeof r.uptime === "number"
-                ? Math.round(r.uptime / 60) + " 分钟"
-                : "未取得",
+              typeof r.uptime === "number" ? M.duration(r.uptime) : "未取得",
             ],
             [
               "信道 / 射频",
@@ -479,7 +483,7 @@
           ];
     return (
       facts(items) +
-      `<div class="location-verdict"><strong>${isAP ? "归属控制器：" + e(c.name) : (d.current ? "关联 AP：" : "上次关联 AP：") + e(r.apName || "待对齐")}</strong><p>${isAP ? "由控制器 AP 表提供在线状态、型号和负载。" : "此结论来自控制器的终端关联表；不是从 MAC 转发表猜测无线接入位置。"}<br>观测于 ${date(d.at)}${d.current ? "" : " · 当前关联或在线状态待更新"}</p></div>${
+      `<div class="location-verdict"><strong>${isAP ? "归属控制器：" + e(c.name) : (d.current ? "关联 AP：" : "上次关联 AP：") + e(r.apName || "待对齐")}</strong><p>${isAP ? "由控制器 AP 表提供在线状态、型号和负载。" : "依据控制器的终端关联表。"}<br>观测于 ${date(d.at)}${d.current ? "" : " · 当前关联或在线状态待更新"}</p></div>${
         !isAP
           ? facts([
               ["控制器", c.name],
@@ -504,6 +508,14 @@
     }
     $("detail").innerHTML =
       `<div class="source-label">${e(d.source)} · ${e(d.type)}</div><h2>${e(d.title)}</h2>${badge(d.current ? "采样窗口内取得" : "上次记录 · 当前待核", d.current ? "good" : "warning")}${d.id.startsWith("node:") ? nativeDetail(d) : d.kind === "wired" ? wiredDetail(d) : wirelessDetail(d)}`;
+    const box = $("detail"),
+      factsEl = box.querySelector(".meta-grid"),
+      verdict = box.querySelector(".location-verdict");
+    if (verdict && factsEl) {
+      factsEl.before(verdict);
+      if (d.kind === "wireless")
+        verdict.append(box.querySelector(".detail-links"));
+    }
     for (const a of $("detail").querySelectorAll("[data-native]"))
       a.onclick = (evt) => {
         if (!vm.nodes.has(a.dataset.native)) return;

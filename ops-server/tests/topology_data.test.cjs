@@ -156,3 +156,70 @@ test("a characteristic confirmed on one member is not applied to every parallel 
   );
   assert.match(g.spec, /光纤（1\/2）/);
 });
+test("a degraded aggregate must use operational capacity and exclude the down member", () => {
+  const [g] = T.groups(
+    nodes,
+    [edge, { ...edge, id: "two", aPort: "p2", bPort: "q2" }],
+    {
+      devices: [
+        device("CORE", [
+          { ...port("p1", "1", 1e5, 9e9), speedMbps: 10000 },
+          { ...port("p2", "2", 0, 200), speedMbps: 10000, oper: 2 },
+        ]),
+      ],
+    },
+    { now },
+  );
+  assert.equal(g.status, "partial");
+  assert.equal(g.capacityMbps, 20000);
+  assert.equal(g.activeMbps, 10000);
+  assert.equal(g.utilization, 90);
+});
+test("stale speed cannot override the live end and a missing direction cannot report zero utilization", () => {
+  const [g] = T.groups(
+    nodes,
+    [edge],
+    {
+      devices: [
+        { ...device("CORE", [port("p1", "1", 0, 1)]), retained: true },
+        device("SW1", [{ ...port("q1", "2", 8e8, 1e8), speedMbps: 1000 }]),
+      ],
+    },
+    { now },
+  );
+  assert.equal(g.utilization, 80);
+  const [partial] = T.groups(
+    nodes,
+    [edge],
+    { devices: [device("CORE", [port("p1", "1", 0, null)])] },
+    { now },
+  );
+  assert.equal(partial.utilization, null);
+});
+test("site tree preserves every device once across responsive layouts and secondary links", () => {
+  const { plan } = require("../web/topology-map.js");
+  const ns = Array.from({ length: 90 }, (_, i) => ({
+    id: String(i),
+    name: "switch-" + i,
+    tier: i === 0 ? 0 : i <= 7 ? 1 : 2,
+  }));
+  const links = ns
+    .slice(1, 89)
+    .map((n, i) => ({ a: String(i < 7 ? 0 : (i % 7) + 1), b: n.id }));
+  links.push({ a: "8", b: "11" });
+  for (const width of [360, 946, 1240]) {
+    const { points } = plan(ns, links, "all", width, 465);
+    assert.equal(points.size, 90);
+    for (const p of points.values()) {
+      assert.ok(p.x - p.w / 2 >= 0 && p.x + p.w / 2 <= width);
+      assert.ok(Number.isFinite(p.y));
+    }
+    const list = Array.from(points.values());
+    for (const [i, a] of list.entries())
+      for (const b of list.slice(i + 1))
+        assert.ok(
+          Math.abs(a.x - b.x) >= (a.w + b.w) / 2 ||
+            Math.abs(a.y - b.y) >= (a.h + b.h) / 2,
+        );
+  }
+});

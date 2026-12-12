@@ -85,3 +85,55 @@ test("24-hour baseline selects the nearest timestamp, not first old row", () => 
   ];
   assert.equal(M.nearest(rows, at), rows[1]);
 });
+test("fresh transit must not renew an old access-port hint on the same MAC", () => {
+  const now = Date.parse("2026-12-12T10:00:00+08:00");
+  const ts = (minutes) => new Date(now - minutes * 60000).toISOString();
+  function seen(minutes, hint) {
+    const source = {
+      apiAt: ts(minutes),
+      observedAt: ts(minutes),
+      pollStatus: "ok",
+    };
+    return M.locationState(
+      {
+        reports: { netdisco: ts(minutes), librenms: ts(minutes + 2) },
+        accessHint: hint,
+        near: true,
+      },
+      { sources: { netdisco: source, librenms: source } },
+      ts(0),
+      now,
+    );
+  }
+  const old = seen(360, true),
+    transit = seen(1, false);
+  assert.ok([old, transit].some((l) => l.current));
+  assert.ok(!old.current && !old.accessHint);
+  assert.ok(old.wasHint);
+  assert.equal(seen(2, true).accessHint, true);
+});
+test("derive H3C radio counts only for a complete controller association snapshot", () => {
+  const partial = {
+    kind: "h3c-ac",
+    stations: [{ id: "s1", apId: "12.33", radio: 1, associated: true }],
+    radios: [{ id: "12.33.1" }, { id: "12.33.2" }],
+  };
+  assert.equal(M.radioLoads(partial).size, 0);
+  const complete = {
+    ...partial,
+    coverage: [
+      "hh3cDot11StationAssociateEntry",
+      "hh3cDot11StationAPRelationEntry",
+      "hh3cDot11APRadioEntry",
+    ].map((table) => ({ table, status: "complete" })),
+  };
+  assert.deepEqual([...M.radioLoads(complete).values()], [1, 0]);
+  assert.equal(M.radioLoads({ ...complete, retained: true }).size, 0);
+  assert.equal(
+    M.radioLoads({
+      ...complete,
+      stations: [{ ...partial.stations[0], radio: null }],
+    }).size,
+    0,
+  );
+});
