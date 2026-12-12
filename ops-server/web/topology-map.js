@@ -257,6 +257,7 @@
           (main ? " map-root" : "") +
           (p.h <= 40 ? " map-leaf" : ""),
       );
+      if (p.w < 153) btn.classList.add("dense-label");
       btn.type = "button";
       btn.dataset.mapNode = n.id;
       const icon = el("img");
@@ -270,17 +271,21 @@
       const dot = el("i", "map-led");
       const desc = solo
         ? "连线待确认"
-        : main
-          ? n.role || n.area || ""
-          : n.tier === 1
-            ? "汇聚"
-            : T.kind(n) === "wireless-controller"
-              ? "无线控制器"
-              : "";
+        : n.subCount
+          ? "下挂 " + n.subCount + " ›"
+          : main
+            ? n.role || n.area || ""
+            : n.tier === 1
+              ? "汇聚"
+              : T.kind(n) === "wireless-controller"
+                ? "无线控制器"
+                : "";
       meta.append(
         dot,
         document.createTextNode(
-          st.label + (desc && (p.w >= 160 || solo) ? " · " + desc : ""),
+          n.subCount
+            ? (p.w > 151 ? st.label + " · " : "") + desc
+            : st.label + (desc && (p.w >= 160 || solo) ? " · " + desc : ""),
         ),
       );
       if (p.h > 40) caption.append(meta);
@@ -291,7 +296,11 @@
         n.address,
         n.role,
         st.label,
-        solo ? "连线待确认" : "",
+        n.subCount
+          ? "展开下挂 " + n.subCount + " 台接入交换机"
+          : solo
+            ? "连线待确认"
+            : "",
       ]
         .filter(Boolean)
         .join(" · ");
@@ -323,11 +332,13 @@
           (count > 1 ? " split" : ""),
       );
       button.dataset.mapLink = g.id;
+      if (g.inferred) button.classList.add("inferred");
       button.type = "button";
       const desc = [
         g.aNode.name + " → " + g.bNode.name + "  " + g.forwardLabel,
         g.bNode.name + " → " + g.aNode.name + "  " + g.reverseLabel,
         g.spec,
+        g.rapid ? "30 秒采样" : "10 分钟采样",
       ];
       if (count > 1)
         desc.unshift(g.members[0].edge.aPort + " ↔ " + g.members[0].edge.bPort);
@@ -408,6 +419,7 @@
           "data-pair": g.id,
           class:
             "map-route " +
+            (g.inferred ? "inferred " : "") +
             (list.every((x) => x.status === "down")
               ? "route-down"
               : list.some(

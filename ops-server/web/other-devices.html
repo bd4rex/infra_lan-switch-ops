@@ -20,7 +20,10 @@
           <h1>终端定位</h1>
           <p>找设备、看位置，再核对端口和证据。</p>
         </div>
-        <button id="refresh">刷新数据</button>
+        <div class="page-actions">
+          <button id="trace">接入历史</button
+          ><button id="refresh">刷新数据</button>
+        </div>
       </div>
       <form id="searchForm" class="search-hero">
         <label for="search">名称、IP、MAC，或者已登记的位置</label>
@@ -95,5 +98,41 @@
         </dl>
       </details>
     </main>
+    <dialog id="traceDialog" class="device-dialog" aria-labelledby="traceTitle">
+      <header class="drawer-head">
+        <h2 id="traceTitle">接入历史</h2>
+        <button id="traceClose">关闭</button>
+      </header>
+      <p class="small">
+        按完整 MAC
+        查询。无线来自关联表，有线只记录两源同时观察的接入方向。时间范围表示观测区间，无法证明连续在线。
+      </p>
+      <form id="traceForm" autocomplete="off">
+        <label
+          >终端 MAC<input
+            id="traceMac"
+            placeholder="完整 MAC 地址"
+            required
+            maxlength="32"
+        /></label>
+        <label
+          >时间范围<select id="traceRange">
+            <option value="events">90 天位置变化</option>
+            <option value="detail">7 天采样明细</option>
+          </select></label
+        >
+        <label
+          >维护密钥<input
+            id="traceKey"
+            type="password"
+            autocomplete="off"
+            required
+            maxlength="256"
+        /></label>
+        <button class="primary" type="submit">查询历史</button>
+      </form>
+      <p id="traceStatus" role="status" class="small"></p>
+      <div id="traceList"></div>
+    </dialog>
   </body>
 </html>

@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""Small, deadline-bound GET batches for registered backbone counters only."""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from datetime import datetime
+from pathlib import Path
+import fcntl
+import os
+import shutil
+import sqlite3
+import time
+
+from collect_relations import baseline_locked, now, publish, read, registered
+from evidence import managed_id
+from metric_math import interface_rates
+from snmp_read import Reader, ReadError, text_value
+import trends
+
+HERE=Path(__file__).resolve().parent
+IFX='1.3.6.1.2.1.31.1.1.1.'
+COLUMNS=(IFX+'6.', IFX+'10.', IFX+'19.', '1.3.6.1.2.1.2.2.1.8.', IFX+'1.', IFX+'15.')
+
+
+def targets(cfg, inventory, now_ts):
+    # Never take target addresses from the topology, browser or a public feed.
+    result=[]
+    for t in registered(cfg['infraTargets']):
+        if not any(role in t.get('role','') for role in ('核心交换机','汇聚交换机')):
+            continue
+        d=inventory.get(managed_id(t))
+        if not d or not d.get('seenAt') or not d.get('seriesKey') or d.get('address')!=t['ip']:
+            continue
+        if not 0<=now_ts-datetime.fromisoformat(d['seenAt']).timestamp()<=1800:
+            continue
+        ports=[p for p in d['interfaces']['rows'] if p.get('type') in (6,161) and
+               p.get('oper')==1 and p.get('seriesKey') and p['index'].isdigit()]
+        if ports:
+            result.append((t['ip'],d['id'],d['seriesKey'],ports[:256]))
+    return result
+
+
+def derive(meta, values, boot, stamp, prev):
+    rx,tx,discontinuity,status,name,speed=values
+    if text_value(name)!=meta['name'] or not isinstance(boot,(float,int)) or discontinuity is None:
+        return None
+    current=dict(inOctets=rx,outOctets=tx,discontinuity=discontinuity,oper=status,
+                 speedMbps=speed or None,uptime=boot,stamp=stamp,index=meta['index'],key=meta['seriesKey'])
+    seconds=stamp-prev['stamp'] if prev else None
+    if (not prev or not 10<=seconds<=50 or prev.get('oper')!=1 or status!=1 or
+        prev.get('speedMbps')!=speed or not speed or boot<=prev['uptime'] or
+        abs(boot-prev['uptime']-seconds)>5):
+        prev=None
+    interface_rates(prev,current,seconds)
+    return current
+
+
+def read_device(target,credential,last,deadline):
+    ip,identifier,device,ports=target
+    reader=Reader(ip,credential,timeout=.9,deadline=min(deadline,time.monotonic()+6))
+    readings={}
+    for i in range(0,len(ports),5):
+        batch=ports[i:i+5]
+        oids=['1.3.6.1.2.1.1.3.0']+[root+p['index'] for p in batch for root in COLUMNS]
+        try:
+            start=time.time()
+            values=[v for _,v in reader.request(oids)]
+            stamp=round((time.time()+start)/2,3)
+        except ReadError:
+            break
+        for k,p in enumerate(batch):
+            pos=1+k*len(COLUMNS)
+            item=derive(p,values[pos:pos+len(COLUMNS)],values[0],stamp,
+                        last.get(device,{}).get(p['seriesKey']))
+            if item:
+                readings[p['seriesKey']]=item
+    return identifier,device,readings,len(ports)
+
+
+def run():
+    os.umask(0o077)
+    root=HERE/'metrics-state'
+    cfg=read(HERE/'site.json')
+    with (root/'fast.lock').open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        if baseline_locked(Path(cfg['baselineLock'])):
+            print('yield to baseline')
+            return
+        started=time.monotonic()
+        jobs=targets(cfg,read(root/'previous.json',{}),time.time())
+        credential=Path(cfg['credentialFile']).read_text().rstrip('\r\n')
+        last=read(root/'fast-state.json',{})
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            results=list(pool.map(lambda t:read_device(t,credential,last,started+8),jobs))
+        state={}
+        devices=[]
+        samples=[]
+        expected=0
+        for ident,device,rows,count in results:
+            expected+=count
+            state[device]=rows
+            points=[]
+            for key,p in rows.items():
+                at=round(p['stamp'])
+                points.append(dict(at=at,**{k:p[k] for k in ('index','key','oper','speedMbps','rxBps','txBps','intervalSeconds')}))
+                rates=[round(p[k]) if p[k] is not None else None for k in ('rxBps','txBps')]
+                samples.append(('uplink',device,key,at,[*rates,p['oper'],p['speedMbps'],p['intervalSeconds']]))
+            devices.append(dict(id=ident,seriesKey=device,expected=count,ports=points))
+        free=shutil.disk_usage(root).free
+        publish(root/'fast-state.json',state,0o600)
+        valid=sum(s[4][0] is not None and s[4][1] is not None for s in samples)
+        status=dict(generatedAt=now(),period=30,expected=expected,read=len(samples),valid=valid,
+                    freeGiB=round(free/2**30,2),devices=devices)
+        publish(root/'fast.json',status,0o600)
+        if free>5*2**30 and samples:
+            with closing(sqlite3.connect(root/'metrics.sqlite3',timeout=3)) as db,db:
+                db.execute('PRAGMA journal_mode=WAL')
+                db.execute('BEGIN IMMEDIATE')
+                trends.record(db,samples)
+        print('core/aggregation devices=%d expected=%d read=%d valid=%d elapsed=%.2f' %
+              (len(devices),expected,len(samples),valid,time.monotonic()-started))
+
+
+if __name__=='__main__':
+    run()

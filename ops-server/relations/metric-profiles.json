@@ -1411,6 +1411,14 @@
             "3": "on"
           },
           "description": "This field specifies the operational status of the port"
+        },
+        "hpicfPoePethPsePortPeakPower": {
+          "oid": "1.3.6.1.4.1.11.2.14.11.1.9.1.1.1.12",
+          "label": "端口峰值功率",
+          "syntax": "Integer32",
+          "unit": "mW",
+          "enums": {},
+          "description": "端口峰值功率"
         }
       }
     },
@@ -1683,6 +1691,74 @@
             "5": "class4"
           },
           "description": "Classification is a way to tag different terminals on the Power over LAN network according to their power consumption. Devices such as IP telephones, WLAN access points and others, will be classified according to their power requirements. The meaning of the classification labels is defined in the IEEE specification. This variable is valid only while a PD is being powered, that is, while the attribute pethPsePortDetectionStatus is reporting the enumeration deliveringPower."
+        },
+        "pethPsePortAdminEnable": {
+          "oid": "1.3.6.1.2.1.105.1.1.1.3",
+          "label": "PoE 管理状态",
+          "syntax": "INTEGER",
+          "unit": "",
+          "enums": {
+            "1": "enabled",
+            "2": "disabled"
+          },
+          "description": "PoE 管理状态"
+        },
+        "pethPsePortPowerDeniedCounter": {
+          "oid": "1.3.6.1.2.1.105.1.1.1.12",
+          "label": "累计拒绝供电",
+          "syntax": "Counter32",
+          "unit": "",
+          "enums": {},
+          "description": "累计拒绝供电"
+        },
+        "pethPsePortOverLoadCounter": {
+          "oid": "1.3.6.1.2.1.105.1.1.1.13",
+          "label": "累计过载",
+          "syntax": "Counter32",
+          "unit": "",
+          "enums": {},
+          "description": "累计过载"
+        },
+        "pethPsePortShortCounter": {
+          "oid": "1.3.6.1.2.1.105.1.1.1.14",
+          "label": "累计短路",
+          "syntax": "Counter32",
+          "unit": "",
+          "enums": {},
+          "description": "累计短路"
+        }
+      }
+    },
+    {
+      "key": "hh3cPsePortEntry",
+      "label": "H3C PoE 端口功率",
+      "module": "HH3C-POWER-ETH-EXT-MIB",
+      "profile": "h3c-poe",
+      "scalar": false,
+      "fields": {
+        "hh3cPsePortCurrentPower": {
+          "oid": "1.3.6.1.4.1.25506.2.14.1.1.5",
+          "label": "端口实际功率",
+          "syntax": "Integer32",
+          "unit": "mW",
+          "enums": {},
+          "description": "端口实际功率"
+        },
+        "hh3cPsePortPowerLimit": {
+          "oid": "1.3.6.1.4.1.25506.2.14.1.1.6",
+          "label": "端口功率上限",
+          "syntax": "Integer32",
+          "unit": "mW",
+          "enums": {},
+          "description": "端口功率上限"
+        },
+        "hh3cPsePortPeakPower": {
+          "oid": "1.3.6.1.4.1.25506.2.14.1.1.3",
+          "label": "端口峰值功率",
+          "syntax": "Integer32",
+          "unit": "mW",
+          "enums": {},
+          "description": "端口峰值功率"
         }
       }
     },
@@ -1720,6 +1796,14 @@
           "unit": "Watts",
           "enums": {},
           "description": "The nominal power of the PSE expressed in Watts."
+        },
+        "pethMainPseUsageThreshold": {
+          "oid": "1.3.6.1.2.1.105.1.3.1.1.5",
+          "label": "设备功率预警比例",
+          "syntax": "Integer32",
+          "unit": "%",
+          "enums": {},
+          "description": "设备功率预警比例"
         }
       }
     },

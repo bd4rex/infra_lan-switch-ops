@@ -9,7 +9,13 @@
       minute: "2-digit",
       hour12: false,
     }).format(new Date(at * 1000));
-  function draw(id, points, kind = "traffic", directionLabels = {}) {
+  function draw(
+    id,
+    points,
+    kind = "traffic",
+    directionLabels = {},
+    period = 600,
+  ) {
     charts.get(id)?.destroy();
     charts.delete(id);
     const canvas = document.getElementById(id);
@@ -17,7 +23,7 @@
     const samples = [];
     for (const point of points) {
       const previous = samples.at(-1);
-      if (previous && point.at - previous.at > 1800)
+      if (previous && point.at - previous.at > period * 1.6)
         samples.push({
           at: previous.at + 1,
           rx: null,
@@ -55,19 +61,43 @@
       },
     ];
     const datasets =
-      kind === "clients"
+      kind === "power"
         ? [
             {
-              label: "关联终端",
+              label: period === 3600 ? "小时平均功率" : "实测功率",
               data: samples.map((p) => ({
                 x: p.at * 1000,
-                y: p.clients ?? null,
+                y: p.watts ?? null,
               })),
               borderColor: "#087e8b",
               backgroundColor: "#087e8b18",
             },
+            ...(period === 3600
+              ? [
+                  {
+                    label: "小时最高",
+                    data: samples.map((p) => ({
+                      x: p.at * 1000,
+                      y: p.wattsMax ?? null,
+                    })),
+                    borderColor: "#be7d27",
+                  },
+                ]
+              : []),
           ]
-        : traffic;
+        : kind === "clients"
+          ? [
+              {
+                label: "关联终端",
+                data: samples.map((p) => ({
+                  x: p.at * 1000,
+                  y: p.clients ?? null,
+                })),
+                borderColor: "#087e8b",
+                backgroundColor: "#087e8b18",
+              },
+            ]
+          : traffic;
     const chart = new Chart(canvas, {
       type: "line",
       data: {
@@ -113,7 +143,8 @@
             beginAtZero: true,
             title: {
               display: true,
-              text: kind === "clients" ? "终端数" : "Mbps",
+              text:
+                kind === "power" ? "W" : kind === "clients" ? "终端数" : "Mbps",
               color: colors.text,
               font: { size: 10 },
             },

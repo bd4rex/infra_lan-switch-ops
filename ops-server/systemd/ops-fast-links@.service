@@ -1,0 +1,16 @@
+[Unit]
+Description=Registered core and aggregation traffic (%i)
+After=network-online.target
+[Service]
+Type=oneshot
+User=%i
+ExecStart=/usr/bin/python3 -B /srv/ops-dashboard/relations/fast_links.py
+Nice=15
+TimeoutStartSec=17
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/srv/ops-dashboard/relations/metrics-state
+RestrictAddressFamilies=AF_INET AF_UNIX

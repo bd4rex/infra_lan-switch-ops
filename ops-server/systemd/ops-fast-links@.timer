@@ -1,0 +1,9 @@
+[Unit]
+Description=Read backbone counters twice a minute (%i)
+[Timer]
+OnCalendar=*-*-* *:*:24,54
+AccuracySec=1s
+Persistent=false
+Unit=ops-fast-links@%i.service
+[Install]
+WantedBy=timers.target

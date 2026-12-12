@@ -508,6 +508,12 @@
     }
     $("detail").innerHTML =
       `<div class="source-label">${e(d.source)} · ${e(d.type)}</div><h2>${e(d.title)}</h2>${badge(d.current ? "采样窗口内取得" : "上次记录 · 当前待核", d.current ? "good" : "warning")}${d.id.startsWith("node:") ? nativeDetail(d) : d.kind === "wired" ? wiredDetail(d) : wirelessDetail(d)}`;
+    if (d.mac && M.mac(d.mac)) {
+      const lookup = document.createElement("button");
+      lookup.textContent = "查看接入历史";
+      lookup.onclick = () => openTrace(d.mac);
+      $("detail").append(lookup);
+    }
     const box = $("detail"),
       factsEl = box.querySelector(".meta-grid"),
       verdict = box.querySelector(".location-verdict");
@@ -529,6 +535,66 @@
         select(vm.selected);
       };
   }
+  let traceToken = 0;
+  function openTrace(mac) {
+    $("traceMac").value = M.mac(mac) ? mac : "";
+    $("traceList").replaceChildren();
+    $("traceStatus").textContent =
+      "需要现有拓扑维护密钥。只在可信管理网络使用，页面不保存密钥。";
+    $("traceDialog").showModal();
+  }
+  $("trace").onclick = () => openTrace($("search").value);
+  $("traceClose").onclick = () => $("traceDialog").close();
+  $("traceDialog").onclose = () => {
+    traceToken++;
+    $("traceForm").reset();
+    $("traceList").replaceChildren();
+    $("traceStatus").textContent = "";
+  };
+  $("traceForm").onsubmit = async (event) => {
+    event.preventDefault();
+    const id = ++traceToken;
+    const mac = M.mac($("traceMac").value),
+      detail = $("traceRange").value === "detail";
+    $("traceList").replaceChildren();
+    if (!mac) {
+      $("traceStatus").textContent = "请输入完整 MAC 地址。";
+      return;
+    }
+    const key = $("traceKey").value;
+    $("traceKey").value = "";
+    $("traceStatus").textContent = "正在查询…";
+    try {
+      const r = await fetch("api/locations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Topology-Key": key },
+        body: JSON.stringify({ mac, detail }),
+        cache: "no-store",
+      });
+      const v = await r.json();
+      if (!r.ok) throw Error(v.error || "查询失败");
+      if (id !== traceToken) return;
+      const when = (t) =>
+        new Date(1000 * t).toLocaleString("zh-CN", {
+          hour12: false,
+          timeZone: "Asia/Shanghai",
+        });
+      $("traceStatus").textContent = v.records.length
+        ? "已取得 " +
+          v.records.length +
+          " 条，最近观测在前" +
+          (v.records.length === 2100 ? "，仅展示前 2100 条" : "")
+        : "所选时段没有可核实的接入记录。";
+      $("traceList").innerHTML = v.records
+        .map(
+          (r) =>
+            `<div class="location-item"><div><b>${e(r.site[0])} · ${e(r.site[1])}</b><small>${e(r.site[2])} ${r.site[3] ? "VLAN " + e(r.site[3]) : ""} · ${e(r.scope)}</small><small>${r.earlier ? "更早" : when(r.first)}${r.last !== r.first ? " — " + when(r.last) : ""}</small></div>${badge(r.kind === "wifi" ? "无线关联" : "有线方向")}</div>`,
+        )
+        .join("");
+    } catch (err) {
+      if (id === traceToken) $("traceStatus").textContent = err.message;
+    }
+  };
   async function load() {
     if (vm.busy) return;
     vm.busy = true;

@@ -10,6 +10,10 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import shutil
+import power
+import position_history
+import trends
 import time
 
 from collect_relations import read, publish, registered, baseline_locked, schedule_window, now
@@ -42,7 +46,21 @@ def profiles(target):
         return {'all', 'h3c', 'h3c-ac'}, 'h3c-ac'
     if any(t in model for t in ('2930', 'aruba', 'procurve')):
         return {'all', 'aruba-switch'}, 'switch'
+    if 's5110' in model and 'pwr' in model:
+        return {'all', 'h3c', 'h3c-poe'}, 'switch'
     return {'all', 'h3c'}, 'switch'
+
+
+def pse_spec(spec, active, old):
+    # Unpopulated PSE tables can take seconds per column on modular switches.
+    # Check presence cheaply, request detailed counters when a PSE is known.
+    key = spec['key']
+    if key not in ('pethPsePortEntry','pethMainPseEntry') or active.intersection({'aruba-switch','h3c-poe'}):
+        return spec
+    if old.get('tables',{}).get(key,{}).get('rows'):
+        return spec
+    field='pethPsePortDetectionStatus' if key=='pethPsePortEntry' else 'pethMainPsePower'
+    return dict(spec,fields={field:spec['fields'][field]})
 
 
 def read_budget(target, kind):
@@ -115,6 +133,8 @@ def history(root, devices, wireless):
                     at = int(datetime.fromisoformat(ap['seenAt']).timestamp())
                     db.execute('INSERT OR IGNORE INTO aps VALUES(?,?,?,?,?,?,?)', (c['seriesKey'],ap['id'],at,ap.get('online'),ap.get('clients'),ap.get('rxBps'),ap.get('txBps')))
                     db.execute('INSERT OR REPLACE INTO series_labels VALUES(?,?,?,?,?,?)',('ap',c['seriesKey'],ap['id'],c['name'],ap['id'],at))
+            if shutil.disk_usage(root).free>5*2**30:
+                trends.record(db,power.samples(devices))
             cutoff = int(time.time()) - 30 * 86400
             for table in ('ports','aps'):
                 db.execute('DELETE FROM '+table+' WHERE at < ?', (cutoff,))
@@ -181,13 +201,14 @@ def run(config, only=None, output=None, state_dir=None):
                         break
                     compact=(spec['key']=='hh3cTransceiverInfoEntry' and
                              str(t.get('model','')).upper().startswith(('E552','E528','S5024','S5110')))
-                    table = group(reader, spec, compact=compact)
+                    table = group(reader, pse_spec(spec,active,old), compact=compact)
                     table['at'] = now()
                     result['tables'][spec['key']] = table
                 result['status'] = 'complete' if len(result['tables']) == len(expected) and result['interfaces']['status'] == 'complete' and all(t['status'] in ('complete', 'empty-or-unsupported') for t in result['tables'].values()) else 'partial'
                 result['coverage'] = {'expectedTables': len(expected), 'readTables': len(result['tables'])}
                 result['unread'] = [spec['key'] for spec in expected if spec['key'] not in result['tables']]
                 prepare_identity(result,old)
+                power.normalize(result,old)
                 result['alerts'] = health_alerts(result)
                 return result
             except (ReadError, OSError, ValueError):
@@ -200,6 +221,11 @@ def run(config, only=None, output=None, state_dir=None):
         updated = {d['id']: d for d in devices}
         controllers = [normalize_wireless(d, old_wireless.get(d['id'])) for d in devices if d['kind'] in ('aruba-ac', 'h3c-ac')]
         history(state, devices, controllers)
+        if not only:
+            try:
+                position_history.capture(state,out,controllers)
+            except (sqlite3.Error,OSError,ValueError,KeyError,TypeError) as exc:
+                print("position history skipped",type(exc).__name__)
         publish(state / 'previous.json', updated, 0o600)
         publish(out / 'telemetry.json', dict(schema=1, generatedAt=now(), startedAt=started, intervalMinutes=10, retentionDays=30, devices=devices), 0o644)
         publish(out / 'wireless.json', dict(schema=1, generatedAt=now(), controllers=controllers), 0o644)

@@ -464,3 +464,96 @@ body.compact-app[data-view="topology"] > main {
 .compact-app .graph-layout > .graph-detail .flow-readout strong {
   font-size: 13px;
 }
+.map-route.inferred {
+  stroke-dasharray: 6 4;
+}
+.compact-app .map-link.inferred {
+  border-style: dashed;
+  border-color: var(--warn);
+}
+.inferred .map-spec {
+  color: var(--warn);
+  background: var(--warning-bg);
+}
+#branchPath {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  color: var(--muted);
+  font-size: 12px;
+  flex-wrap: wrap;
+  margin: 5px 0;
+}
+#branchPath button,
+.graph-detail .periods button {
+  padding: 3px 8px;
+  font-size: 12px;
+}
+.graph-detail .periods {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin: 5px 0;
+}
+.graph-detail .periods button.active {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--info-bg);
+}
+.graph-detail .power-link {
+  display: block;
+  margin: 6px 0;
+  color: var(--accent);
+}
+.compact-app .map-node.dense-label {
+  gap: 4px;
+  padding: 4px;
+}
+.dense-label img {
+  width: 25px;
+  height: 25px;
+}
+.dense-label strong {
+  font-size: 12px;
+}
+.dense-label small {
+  font-size: 10px;
+}
+@media (max-width: 1150px) {
+  .compact-app .map-node.dense-label {
+    flex-direction: column;
+    gap: 1px;
+    padding: 2px;
+  }
+  .map-node.dense-label img {
+    height: 17px;
+  }
+  .map-node.dense-label .map-title {
+    max-width: 100%;
+    gap: 0;
+  }
+  .map-node.dense-label strong {
+    font-size: 11px;
+    text-align: center;
+  }
+  .map-node.dense-label small {
+    justify-content: center;
+  }
+}
+#graphDetail .close-graph-detail {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+  z-index: 2;
+}
+#linkTrend h3 {
+  font-size: 12px;
+}
+#linkTrend .periods {
+  gap: 3px;
+  margin-bottom: 4px;
+}
+#linkTrend .periods button {
+  font-size: 11px;
+  padding: 2px 5px;
+}

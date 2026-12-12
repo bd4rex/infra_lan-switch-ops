@@ -112,32 +112,92 @@
   function layoutKey() {
     return focus ? "focus:" + focus : $("graphScope").value || "backbone";
   }
+  const branch = document.createElement("div");
+  branch.id = "branchPath";
+  branch.hidden = true;
+  tools.after(branch);
+  let fast = null,
+    updating = false;
+  function displayEdges() {
+    return T.withHints(model, data.telemetry, fast?.hints);
+  }
+  function openBranch(id) {
+    detail(false);
+    focus = id;
+    $("graphQuery").value = model.nodes.find((n) => n.id === id)?.name || "";
+    $("graphScope").value = "backbone";
+    draw(true);
+  }
+  async function pollFast() {
+    if (
+      document.hidden ||
+      updating ||
+      !["topology", "overview"].includes(document.body.dataset.view)
+    )
+      return;
+    updating = true;
+    try {
+      const response = await fetch("api/fast", {
+        cache: "no-store",
+        signal: AbortSignal.timeout(6000),
+      });
+      if (!response.ok) throw Error();
+      const incoming = await response.json();
+      if (incoming.generatedAt !== fast?.generatedAt || !fast) {
+        fast = incoming;
+        data.onFast?.(incoming);
+        if (model && !editing) draw(false);
+      } else if (!M.fresh(fast.generatedAt, 1.25) && model && !editing)
+        draw(false);
+    } catch {
+      if (model && !editing && !M.fresh(fast?.generatedAt, 1.25)) draw(false);
+    } finally {
+      updating = false;
+    }
+  }
+  window.setInterval(pollFast, 10000);
+  document.addEventListener("visibilitychange", pollFast);
+  window.addEventListener("hashchange", pollFast);
+  function branchTitle() {
+    const node = model.nodes.find((n) => n.id === focus);
+    branch.hidden = !node;
+    if (!node) return;
+    const trail = [];
+    const { parent } = T.paths(model);
+    for (
+      let id = parent.get(focus);
+      id && parent.has(id);
+      id = parent.get(id)
+    ) {
+      trail.unshift(
+        '<button data-branch="' +
+          esc(id) +
+          '">' +
+          esc(model.nodes.find((n) => n.id === id)?.name) +
+          " ›</button>",
+      );
+    }
+    branch.innerHTML =
+      '<button id="backbone">‹ 返回主干</button>' +
+      trail.join("") +
+      "<strong>" +
+      esc(node.name) +
+      "</strong> · 下挂 " +
+      T.below(model, node.id).length +
+      " 台 · 单击设备查看端口或继续展开";
+    $("backbone").onclick = () => openBranch(null);
+  }
   function visible() {
+    const edges = displayEdges();
     let nodes = model.nodes,
       scope = $("graphScope").value;
     if (focus) {
-      const ids = new Set([focus]),
-        queue = [focus];
-      for (const e of model.edges) {
-        const peer = e.a === focus ? e.b : e.b === focus ? e.a : null;
-        if (peer && !ids.has(peer)) {
-          ids.add(peer);
-          queue.push(peer);
-        }
-      }
-      while (queue.length) {
-        const id = queue.shift(),
-          at = model.nodes.find((n) => n.id === id);
-        for (const e of model.edges) {
-          const peer = e.a === id ? e.b : e.b === id ? e.a : null,
-            n = model.nodes.find((n) => n.id === peer);
-          if (n && !ids.has(peer) && (n.tier ?? 9) < (at?.tier ?? 9)) {
-            ids.add(peer);
-            queue.push(peer);
-          }
-        }
-      }
-      nodes = nodes.filter((n) => ids.has(n.id));
+      // Only the direct upstream and downstream are drawn. Earlier hops stay in the breadcrumb.
+      const { adj, distance } = T.paths({ nodes, edges });
+      const ids = new Set([focus, ...(adj.get(focus) || [])]);
+      nodes = nodes
+        .filter((n) => ids.has(n.id))
+        .map((n) => ({ ...n, tier: distance.get(n.id) ?? n.tier }));
     } else if (scope === "backbone")
       nodes = nodes.filter(
         (n) =>
@@ -149,7 +209,7 @@
         nodes.filter((n) => n.area === scope.slice(5)).map((n) => n.id),
       );
       for (let i = 0; i < 6; i++)
-        for (const e of model.edges) {
+        for (const e of edges) {
           const a = model.nodes.find((n) => n.id === e.a),
             b = model.nodes.find((n) => n.id === e.b);
           if (ids.has(e.a) && b && (b.tier ?? 9) < (a?.tier ?? 9)) ids.add(e.b);
@@ -160,7 +220,7 @@
     const ids = new Set(nodes.map((n) => n.id));
     return {
       nodes,
-      edges: model.edges.filter((e) => ids.has(e.a) && ids.has(e.b)),
+      edges: edges.filter((e) => ids.has(e.a) && ids.has(e.b)),
     };
   }
   function message(text) {
@@ -188,6 +248,19 @@
     }
   }
   function evidence(g) {
+    if (g.inferred) {
+      const e = g.members[0].raw;
+      return {
+        text:
+          "聚合口推断 · " +
+          e.label +
+          " · " +
+          e.vlans.length +
+          " 个 VLAN 学到控制器地址",
+        at: e.observedAt,
+        live: false,
+      };
+    }
     const fresh =
       ["completed", "partial"].includes(data.relations?.attempt?.status) &&
       M.fresh(data.relations?.finishedAt, 65);
@@ -251,6 +324,16 @@
   const canvas = TopologyMap.create($("networkGraph"), {
     state,
     node(id) {
+      if (
+        !editing &&
+        !focus &&
+        layoutKey() === "backbone" &&
+        T.below(model, id).length &&
+        model.nodes.find((n) => n.id === id)?.tier === 1
+      ) {
+        openBranch(id);
+        return;
+      }
       selected = { kind: "node", id };
       showNode(id);
     },
@@ -275,14 +358,17 @@
   let drawn = false,
     previousView;
   function draw(doFit = false) {
-    if (!model || !sizeCanvas()) return;
+    if (!model) return;
+    branchTitle();
+    if (!sizeCanvas()) return;
     const v = visible();
     if (previousView !== document.body.dataset.view) {
       previousView = document.body.dataset.view;
       $("graphPanel").querySelector(".graph-table").open =
         previousView === "topology" && window.innerWidth >= 850;
     }
-    allGroups = T.groups(model.nodes, model.edges, data.telemetry, {
+    allGroups = T.groups(model.nodes, displayEdges(), data.telemetry, {
+      fast,
       split: $("graphMembers").checked,
     });
     const allowed = new Set(v.nodes.map((n) => n.id));
@@ -297,7 +383,13 @@
       detail(false);
     canvas.render(
       {
-        nodes: v.nodes,
+        nodes: v.nodes.map((n) =>
+          !editing &&
+          ((n.tier === 1 && !focus && layoutKey() === "backbone") ||
+            (focus && n.id !== focus && T.below(model, focus).includes(n.id)))
+            ? { ...n, subCount: T.below(model, n.id).length }
+            : n,
+        ),
         groups: shownGroups,
         view: layoutKey(),
         saved: model.layouts?.[placementKey()] || {},
@@ -307,25 +399,43 @@
       doFit || !drawn,
     );
     drawn = true;
+    const fastCount = shownGroups.filter(
+      (g) =>
+        g.rapid && Number.isFinite(g.forward) && Number.isFinite(g.reverse),
+    ).length;
     $("mapLegend").textContent =
-      layoutKey() === "backbone"
-        ? "↓ 核心发出　↑ 返回核心　·　流量为区间平均值"
-        : "点击读数查看两端设备、端口与历史";
+      (layoutKey() === "backbone" ? "点汇聚看下挂 · " : "") +
+      (fastCount
+        ? "30 秒流量 " +
+          fastCount +
+          "/" +
+          shownGroups.length +
+          " 组 · " +
+          date(fast.generatedAt).slice(11)
+        : "10 分钟流量或缺测") +
+      (fastCount && fastCount < shownGroups.length
+        ? " · 其余 10 分钟或缺测"
+        : "");
     renderLinks();
-    const physical = shownGroups.reduce((n, g) => n + g.count, 0);
+    const physical = shownGroups.reduce(
+      (n, g) => n + (g.inferred ? 0 : g.count),
+      0,
+    );
+    const estimated = shownGroups.filter((g) => g.inferred).length;
     $("graphStatus").textContent =
       v.nodes.length +
-      " 个设备 · " +
+      " 台 · " +
       shownGroups.length +
       " 组 / " +
       physical +
-      " 条链路";
+      " 条成员" +
+      (estimated ? " + " + estimated + " 组推断" : "");
     $("topologyMode").textContent =
       (model.confirmed ? "现场固定" : "发现草案 · 未现场确认") +
       " v" +
       (model.version || 0);
     if (!editing && selected?.kind === "node") showNode(selected.id);
-    else if (!editing && selected?.kind === "link") showLink(selected.id);
+    else if (!editing && selected?.kind === "link") showLink(selected.id, true);
   }
   function closeButton() {
     return '<button class="quiet-button close-graph-detail" data-close-detail aria-label="关闭拓扑明细">收起</button>';
@@ -365,7 +475,7 @@
             g.status === "partial"
               ? g.up + "/" + g.count + " 已连接"
               : status[g.status];
-          const time = g.observers[0]?.at;
+          const time = g.rapid ? fast?.generatedAt : g.observers[0]?.at;
           return (
             "<tr>" +
             cell("a") +
@@ -376,6 +486,7 @@
             label +
             "</td><td>" +
             esc(g.spec) +
+            (g.rapid ? " · 30秒" : " · 10分") +
             "</td>" +
             rate(g.forwardLabel) +
             rate(g.reverseLabel) +
@@ -401,9 +512,30 @@
     detail(true);
     const st = state(n),
       links = allGroups.filter((g) => g.a === id || g.b === id);
+    const device = data.telemetry?.devices?.find((v) => v.id === id);
+    const more =
+      (n.tier >= 1 && T.below(model, id).length && !editing && focus !== id
+        ? '<button data-branch="' +
+          esc(id) +
+          '">展开下挂 ' +
+          T.below(model, id).length +
+          " 台</button> "
+        : "") +
+      (device?.poeCount
+        ? '<a class="power-link" href="power.html?device=' +
+          encodeURIComponent(id) +
+          '">PoE 供电与 AP · ' +
+          device.poeCount +
+          " 口 →</a>"
+        : "") +
+      (device
+        ? '<button class="link-button" data-inspect="' +
+          esc(device.name) +
+          '">端口状态与流量 →</button>'
+        : "");
     $("graphDetail").innerHTML =
       closeButton() +
-      `<h3>${esc(n.name)}</h3><span class="badge ${st.code === "up" ? "good" : st.code === "down" ? "danger" : "warning"}">${st.label}</span><dl><dt>管理地址</dt><dd class="mono">${esc(n.address || "未登记")}</dd><dt>区域 / 角色</dt><dd>${esc(n.area || "未登记")} · ${esc(n.role || "未登记")}</dd><dt>备注</dt><dd>${esc(n.note || "无")}</dd></dl><a href="other-devices.html?device=${encodeURIComponent(n.id)}">基础信息与终端位置 →</a><h3 style="margin-top:12px">相邻链路</h3>${links.map((g) => `<button class="link-button" data-link="${esc(g.id)}">${esc(g.a === id ? g.bNode.name : g.aNode.name)} · ${esc(g.spec)}</button>`).join("") || "<p>已登记节点保留，当前没有确认的连线。</p>"}${editing ? nodeEditor(n) : ""}`;
+      `<h3>${esc(n.name)}</h3><span class="badge ${st.code === "up" ? "good" : st.code === "down" ? "danger" : "warning"}">${st.label}</span><dl><dt>管理地址</dt><dd class="mono">${esc(n.address || "未登记")}</dd><dt>区域 / 角色</dt><dd>${esc(n.area || "未登记")} · ${esc(n.role || "未登记")}</dd><dt>备注</dt><dd>${esc(n.note || "无")}</dd></dl><a href="other-devices.html?device=${encodeURIComponent(n.id)}">基础信息与终端位置 →</a><div>${more}</div><h3 style="margin-top:12px">相邻链路</h3>${links.map((g) => `<button class="link-button" data-link="${esc(g.id)}">${esc(g.a === id ? g.bNode.name : g.aNode.name)} · ${esc(g.spec)}</button>`).join("") || "<p>已登记节点保留，当前没有确认的连线。</p>"}${editing ? nodeEditor(n) : ""}`;
     bindEditors();
   }
   function sourceSummary(g) {
@@ -414,10 +546,21 @@
       " · " +
       g.observers.map((o) => o.portName).join("、") +
       " · " +
-      date(first.at)
+      (g.rapid
+        ? new Date(first.at).toLocaleString("zh-CN", {
+            hour12: false,
+            timeZone: "Asia/Shanghai",
+          }) +
+          " · " +
+          Number(first.port.intervalSeconds || 0).toFixed(1) +
+          " 秒"
+        : date(first.at) + " · 10 分钟")
     );
   }
-  function showLink(id) {
+  function showLink(id, preserve = false) {
+    const trend = preserve && $("linkTrafficChart") ? $("linkTrend") : null;
+    const y = preserve ? $("graphDetail").scrollTop : 0;
+    if (!preserve) detailToken++;
     canvas.highlight({ kind: "link", id });
     const g = allGroups.find((g) => g.id === id);
     if (!g) return;
@@ -425,33 +568,74 @@
     const ev = evidence(g);
     $("graphDetail").innerHTML =
       closeButton() +
-      `<h3>${esc(g.aNode.name)} ↔ ${esc(g.bNode.name)}</h3><p class="line-spec">${esc(g.spec)}${g.status === "partial" ? " · 部分成员断开" : g.status === "down" ? " · 接口报告断开" : ""}</p><div class="flow-readout"><span>${esc(g.aNode.name)} <span class="arrow">→</span> ${esc(g.bNode.name)}</span><strong>${T.flow(g.forward)}</strong></div><div class="flow-readout"><span>${esc(g.bNode.name)} <span class="arrow">→</span> ${esc(g.aNode.name)}</span><strong>${T.flow(g.reverse)}</strong></div><dl><dt>采样设备 / 端口 / 时间</dt><dd>${esc(sourceSummary(g))}</dd><dt>运行成员估算带宽 / 较高方向占用</dt><dd>${g.activeMbps ? T.speed(g.activeMbps) + " · " : ""}${Number.isFinite(g.utilization) ? esc(T.percent(g.utilization)) : "暂不能可靠估算"}</dd><dt>采样端在用接口新增错误</dt><dd>${g.errorDelta == null ? "未取得可比样本" : g.errorDelta}</dd><dt>结构依据</dt><dd>${esc(ev.text)} · ${date(ev.at)}</dd><dt>说明</dt><dd>${g.count > 1 ? "两向分别汇总同一观察端的独立成员接口；没有把链路两端重复相加。" : "箭头指向接收端，数值为采样区间平均速率。"}</dd></dl><h3>成员与线路特征</h3>${g.members.map((m) => `<div class="link-member"><b>${esc(m.edge.aPort || "端口未登记")} ↔ ${esc(m.edge.bPort || "端口未登记")}</b><small>${esc(T.media[m.raw.medium] || "介质待确认")} · ${esc(m.raw.feature || m.raw.note || "无附加特征")}</small><button class="link-button" data-trend-group="${esc(g.id)}" data-trend-edge="${esc(m.raw.id)}">查看此接口历史</button>${editing ? ` <button class="link-button" data-edit-edge="${esc(m.raw.id)}">修改端口 / 特征</button>` : ""}</div>`).join("")}<div id="linkTrend"></div>`;
+      `<h3>${esc(g.aNode.name)} ↔ ${esc(g.bNode.name)}</h3><p class="line-spec">${esc(g.spec)}${g.status === "partial" ? " · 部分成员断开" : g.status === "down" ? " · 接口报告断开" : ""}</p><div class="flow-readout"><span>${esc(g.aNode.name)} <span class="arrow">→</span> ${esc(g.bNode.name)}</span><strong>${T.flow(g.forward)}</strong></div><div class="flow-readout"><span>${esc(g.bNode.name)} <span class="arrow">→</span> ${esc(g.aNode.name)}</span><strong>${T.flow(g.reverse)}</strong></div><dl><dt>采样设备 / 端口 / 时间</dt><dd>${esc(sourceSummary(g))}</dd><dt>运行成员估算带宽 / 较高方向占用</dt><dd>${g.activeMbps ? T.speed(g.activeMbps) + " · " : ""}${Number.isFinite(g.utilization) ? esc(T.percent(g.utilization)) : "暂不能可靠估算"}</dd><dt>采样端新增错误 · 10 分钟</dt><dd>${g.errorDelta == null ? "未取得可比样本" : g.errorDelta}</dd><dt>结构依据</dt><dd>${esc(ev.text)} · ${date(ev.at)}</dd>${g.inferred ? `<dt>核心侧成员</dt><dd>${esc(g.members[0].raw.members.join("、"))}<br>VLAN ${esc(g.members[0].raw.vlans.join("、"))}。没有 LLDP 直连通告，物理口配对待现场确认。</dd>` : ""}<dt>说明</dt><dd>${g.count > 1 ? "两向分别汇总同一观察端的独立成员接口；没有把链路两端重复相加。" : "箭头指向接收端，数值为采样区间平均速率。"}</dd></dl><h3>成员与线路特征</h3>${g.members.map((m) => `<div class="link-member"><b>${esc(m.edge.aPort || "端口未登记")} ↔ ${esc(m.edge.bPort || "端口未登记")}</b><small>${esc(T.media[m.raw.medium] || "介质待确认")} · ${esc(m.raw.feature || m.raw.note || "无附加特征")}</small><button class="link-button" data-trend-group="${esc(g.id)}" data-trend-edge="${esc(m.raw.id)}">查看此接口历史</button>${editing && !g.inferred ? ` <button class="link-button" data-edit-edge="${esc(m.raw.id)}">修改端口 / 特征</button>` : ""}</div>`).join("")}<div id="linkTrend"></div>`;
+    if (trend) $("linkTrend").replaceWith(trend);
+    $("graphDetail").scrollTop = y;
   }
-  async function historyPlot(groupId, edgeId) {
+  async function historyPlot(groupId, edgeId, hours = 24) {
     const token = ++detailToken,
       g = allGroups.find((x) => x.id === groupId),
       m = g?.members.find((x) => x.raw.id === edgeId);
     if (!m) return;
-    const observer = m.A.valid ? m.A : m.B.valid ? m.B : m.A.port ? m.A : m.B;
+    const observer = g.observerSide
+      ? m[g.observerSide]
+      : m.A.valid
+        ? m.A
+        : m.B.valid
+          ? m.B
+          : m.A.port
+            ? m.A
+            : m.B;
     const side = observer === m.A ? "A" : "B";
+    const rapid =
+      /核心交换机|汇聚交换机/.test(observer.device?.role || "") &&
+      [1, 2].includes(observer.port?.oper);
     $("linkTrend").innerHTML =
       '<h3 style="margin-top:10px">' +
       esc(observer.node.name) +
       " · " +
       esc(observer.portName) +
-      '</h3><div style="height:170px"><canvas id="linkTrafficChart" aria-label="接口两个方向的历史流量" role="img"></canvas></div><p id="linkHistoryMessage" class="small">读取最近 24 小时历史…</p>';
+      "</h3>" +
+      (rapid
+        ? '<div class="periods">' +
+          [
+            [1, "1小时"],
+            [24, "24小时"],
+            [168, "7天"],
+            [2160, "90天"],
+            [9600, "13个月"],
+          ]
+            .map(
+              ([h, t]) =>
+                '<button data-window="' +
+                h +
+                '" class="' +
+                (hours === h ? "active" : "") +
+                '">' +
+                t +
+                "</button>",
+            )
+            .join("") +
+          "</div>"
+        : "") +
+      '<div style="height:145px"><canvas id="linkTrafficChart" aria-label="接口两个方向的历史流量" role="img"></canvas></div><p id="linkHistoryMessage" class="small">正在读取历史…</p>';
+    $("graphDetail").scrollTop = $("graphDetail").scrollHeight;
+    for (const b of $("linkTrend").querySelectorAll("[data-window]"))
+      b.onclick = () => historyPlot(groupId, edgeId, Number(b.dataset.window));
     try {
-      const response = await fetch(
-        "api/series?device=" +
-          encodeURIComponent(
-            observer.device?.seriesKey || observer.sourceName,
-          ) +
-          "&port=" +
-          encodeURIComponent(observer.port?.seriesKey || observer.portName) +
-          "&hours=24",
-      );
+      const q = new URLSearchParams({
+        device: observer.device?.seriesKey || observer.sourceName,
+        port: observer.port?.seriesKey || observer.portName,
+        hours,
+      });
+      const url = rapid ? "api/trend?kind=uplink&" + q : "api/series?" + q;
+      const response = await fetch(url);
       if (!response.ok) throw Error();
-      const d = await response.json();
+      let d = await response.json();
+      if (rapid && !d.points.length && hours <= 24) {
+        const fallback = await fetch("api/series?" + q);
+        if (fallback.ok) d = await fallback.json();
+      }
       if (token !== detailToken || !$("linkHistoryMessage")) return;
       const labels =
         side === "A"
@@ -468,15 +652,22 @@
         d.points || [],
         "traffic",
         labels,
+        d.period || 600,
       );
       $("linkHistoryMessage").textContent = d.points.length
-        ? d.points.length + " 个采样点；间断保留为空。"
-        : "历史尚未累积。";
+        ? (d.period === 30
+            ? "30 秒速率"
+            : d.period === 3600
+              ? "小时均值"
+              : "10 分钟速率") +
+          " · " +
+          d.points.length +
+          " 点，缺测留空。"
+        : "该时段暂无历史。";
       if (d.legacyPoints?.length)
-        $("linkHistoryMessage").textContent +=
-          " 另有 " + d.legacyPoints.length + " 个升级前样本，已隔离保存。";
+        $("linkHistoryMessage").textContent += " 升级前样本单独保存。";
     } catch {
-      if ($("linkHistoryMessage"))
+      if (token === detailToken && $("linkHistoryMessage"))
         $("linkHistoryMessage").textContent = "历史暂未取得。";
     }
   }
@@ -581,6 +772,8 @@
   }
   function update(next) {
     data = next;
+    if (fast) data.onFast?.(fast);
+    if (!fast) void pollFast();
     if (
       !model ||
       (!dirty &&
@@ -604,6 +797,10 @@
     draw(!drawn);
   }
   $("graphPanel").addEventListener("click", (evt) => {
+    const branchButton = evt.target.closest("[data-branch]");
+    if (branchButton) return openBranch(branchButton.dataset.branch);
+    const inspect = evt.target.closest("[data-inspect]");
+    if (inspect) return void window.openDevice(inspect.dataset.inspect);
     const node = evt.target.closest("[data-node]");
     if (node) {
       selected = { kind: "node", id: node.dataset.node };
@@ -661,7 +858,7 @@
     if (evt.key === "Enter") $("graphFind").click();
   };
   $("graphFit").onclick = () => canvas.fit();
-  $("graphReset").onclick = () => draw(true);
+  $("graphReset").onclick = () => openBranch(null);
   $("graphZoomIn").onclick = () => canvas.zoom(1.18);
   $("graphZoomOut").onclick = () => canvas.zoom(1 / 1.18);
   $("editTopology").onclick = () => {

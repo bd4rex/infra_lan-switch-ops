@@ -54,7 +54,68 @@
     if (/\bAP\b|接入点/i.test(role)) return "access-point";
     return "switch";
   }
+  function withHints(model, telemetry, hints = []) {
+    if (model.confirmed) return model.edges;
+    const byId = new Map((telemetry?.devices || []).map((d) => [d.id, d]));
+    const ids = new Set(model.nodes.map((n) => n.id)),
+      result = [...model.edges];
+    for (const h of hints) {
+      if (!ids.has(h.a) || !ids.has(h.b) || h.a === h.b) continue;
+      if (
+        byId.get(h.a)?.seriesKey !== h.aSeries ||
+        byId.get(h.b)?.seriesKey !== h.bSeries ||
+        !h.aSeries ||
+        !h.bSeries ||
+        !h.vlans?.length
+      )
+        continue;
+      // A site observation is a display overlay. Never modify confirmed or edited structure.
+      if (
+        result.some(
+          (e) =>
+            e.a === h.b ||
+            e.b === h.b ||
+            (e.a === h.a && e.aPort === h.aPort) ||
+            (e.b === h.a && e.bPort === h.aPort),
+        )
+      )
+        continue;
+      result.push({ ...h, inferred: true, feature: "聚合推断" });
+    }
+    return result;
+  }
+  function paths(model) {
+    const adj = new Map(model.nodes.map((n) => [n.id, new Set()]));
+    for (const e of model.edges) {
+      adj.get(e.a)?.add(e.b);
+      adj.get(e.b)?.add(e.a);
+    }
+    const distance = new Map(),
+      parent = new Map();
+    const queue = model.nodes.filter((n) => n.tier === 0).map((n) => n.id);
+    for (const id of queue) distance.set(id, 0);
+    for (const head of queue)
+      for (const next of adj.get(head) || []) {
+        if (distance.has(next)) continue;
+        distance.set(next, distance.get(head) + 1);
+        parent.set(next, head);
+        queue.push(next);
+      }
+    return { adj, distance, parent };
+  }
+  function below(model, id) {
+    const { adj, distance } = paths(model);
+    return [...(adj.get(id) || [])].filter(
+      (next) => distance.get(next) > distance.get(id),
+    );
+  }
   function groups(nodes, edges, telemetry, options = {}) {
+    const active = new Map(
+      (options.fast?.devices || []).map((d) => [
+        d.seriesKey,
+        new Map(d.ports.map((p) => [p.key, p])),
+      ]),
+    );
     const byId = new Map(nodes.map((n) => [n.id, n])),
       byIdTelemetry = new Map(
         (telemetry?.devices || []).filter((d) => d.id).map((d) => [d.id, d]),
@@ -71,15 +132,37 @@
         d =
           byIdTelemetry.get(id) ||
           (!byIdTelemetry.size ? byName.get(sourceName) : null),
-        p = M.findInterface(d?.interfaces?.rows || [], label),
-        fresh = !!d && !d.retained && M.fresh(d.seenAt, 20, options.now);
+        slow = M.findInterface(d?.interfaces?.rows || [], label),
+        recent = active.get(d?.seriesKey)?.get(slow?.seriesKey),
+        timestamp = recent?.at
+          ? new Date(recent.at * 1000).toISOString()
+          : null,
+        rapid = Boolean(
+          timestamp &&
+          slow &&
+          recent.index === slow.index &&
+          M.fresh(timestamp, 1.25, options.now),
+        ),
+        p = rapid
+          ? {
+              ...slow,
+              oper: recent.oper,
+              rxBps: recent.rxBps,
+              txBps: recent.txBps,
+              speedMbps: recent.speedMbps,
+              intervalSeconds: recent.intervalSeconds,
+            }
+          : slow,
+        fresh =
+          rapid || (!!d && !d.retained && M.fresh(d.seenAt, 20, options.now));
       return {
         node,
         sourceName,
         device: d,
         port: p,
         portName: p?.name || label,
-        at: d?.seenAt,
+        rapid,
+        at: rapid ? timestamp : d?.seenAt,
         fresh,
         valid: fresh && finite(p?.rxBps) && finite(p?.txBps),
       };
@@ -127,6 +210,7 @@
       // Never carry a down member's last sample into the load of the surviving members.
       const states = g.members.map((m) => {
         const current = [m.A, m.B]
+          .filter((ep) => ep.rapid || !(m.A.rapid || m.B.rapid))
           .filter((ep) => ep.fresh && [1, 2, 6, 7].includes(ep.port?.oper))
           .map((ep) => ep.port.oper);
         if (current.includes(1) && current.some((x) => x !== 1)) return null;
@@ -140,10 +224,25 @@
         active.every((m) => finite(m[side].port[field]));
       const score = (side) =>
         Number(complete(side, "rxBps")) + Number(complete(side, "txBps"));
-      const side =
-        score("A") >= score("B") && score("A") ? "A" : score("B") ? "B" : null;
+      const anyRapid = active.some((m) => m.A.rapid || m.B.rapid);
+      const fastSide = (side) =>
+        usable(side) && active.length && active.every((m) => m[side].rapid);
+      const side = anyRapid
+        ? fastSide("A")
+          ? "A"
+          : fastSide("B")
+            ? "B"
+            : null
+        : score("A") >= score("B") && score("A")
+          ? "A"
+          : score("B")
+            ? "B"
+            : null;
       g.observers = side ? g.members.map((m) => m[side]) : [];
       g.observerSide = side;
+      g.rapid = Boolean(side && anyRapid);
+      g.inferred = g.members.some((m) => m.raw.inferred);
+      g.period = g.rapid ? 30 : 600;
       g.forward =
         side && complete(side, side === "A" ? "txBps" : "rxBps")
           ? active.reduce(
@@ -236,6 +335,13 @@
       ]
         .filter(Boolean)
         .join(" · ");
+      if (
+        g.inferred &&
+        g.capacityMbps === 2000 &&
+        g.members[0].raw.members?.length === 2 &&
+        g.status === "up"
+      )
+        g.spec = "2×1G · 推断";
       if (speedConflict) g.spec += " · 速率不一致";
       if (g.historicalSpeed) g.spec += " · 上次";
       // This is an estimate using operational line rates. LACP membership alone cannot prove forwarding.
@@ -258,6 +364,8 @@
         side &&
         complete(side, "deltaInErrors") &&
         complete(side, "deltaOutErrors") &&
+        !g.observers[0].device.retained &&
+        M.fresh(g.observers[0].device.seenAt, 20, options.now) &&
         !M.platform(g.observers[0].device)
           ? active.reduce(
               (sum, m) =>
@@ -273,7 +381,17 @@
   }
   const percent = (v) =>
     !finite(v) ? "—" : v > 0 && v < 0.01 ? "<0.01%" : v.toFixed(2) + "%";
-  const api = { groups, speed, flow, kind, media, percent };
+  const api = {
+    withHints,
+    paths,
+    below,
+    groups,
+    speed,
+    flow,
+    kind,
+    media,
+    percent,
+  };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.TopologyData = api;
 })(typeof window === "object" ? window : globalThis);

@@ -233,7 +233,7 @@ async function refresh() {
       alarm ? "error" : "warn",
     );
     render();
-    $("refreshStatus").textContent = "采样 " + ago(vm.current.ts);
+    $("refreshStatus").textContent = "基础巡检 " + ago(vm.current.ts);
   } catch (e) {
     vm.failed = true;
     notice(
@@ -266,6 +266,12 @@ function render() {
     current: vm.failed ? null : vm.current,
     saved: vm.saved,
     onSaved: (d) => (vm.saved = d),
+    onFast: (value) => {
+      if (vm.fast !== value) {
+        vm.fast = value;
+        priorities();
+      }
+    },
   });
   // An open detail view is an explicitly timestamped snapshot; do not erase user filters or charts.
 }
@@ -375,13 +381,17 @@ function priorities() {
     ),
     links = TopologyData.groups(
       structure?.nodes || [],
-      (structure?.edges || []).filter(
+      (structure?.nodes && structure?.edges
+        ? TopologyData.withHints(structure, vm.telemetry, vm.fast?.hints)
+        : []
+      ).filter(
         (e) =>
           (!e.kind || e.kind === "lldp") &&
           backbone.has(e.a) &&
           backbone.has(e.b),
       ),
       vm.optional.telemetry ? null : vm.telemetry,
+      { fast: vm.fast },
     ),
     top = links
       .filter((g) => M.finite(g.forward) || M.finite(g.reverse))
@@ -812,7 +822,7 @@ async function inspectPort(device, port, seriesKey) {
     .join("")}</dl></details></div>`;
   try {
     const r = await fetch(
-      "api/series?device=" +
+      (port.rapid ? "api/trend?kind=uplink&device=" : "api/series?device=") +
         encodeURIComponent(seriesKey || device) +
         "&port=" +
         encodeURIComponent(port.seriesKey || port.name) +
@@ -826,9 +836,18 @@ async function inspectPort(device, port, seriesKey) {
       !$("portHistoryStatus")
     )
       return;
-    window.OpsCharts?.draw("portHistoryChart", d.points || []);
+    window.OpsCharts?.draw(
+      "portHistoryChart",
+      d.points || [],
+      "traffic",
+      {},
+      d.period || 600,
+    );
     $("portHistoryStatus").textContent = d.points.length
-      ? d.points.length + " 个真实采样点；无效区间保持断开。"
+      ? (d.period === 30 ? "30 秒流量" : "10 分钟流量") +
+        " · " +
+        d.points.length +
+        " 点，无效区间留空。"
       : "尚无历史，后续采样将持续保存。";
     if (d.legacyPoints?.length)
       $("portHistoryStatus").textContent +=
@@ -864,7 +883,33 @@ async function openDevice(name, show = true) {
     n = r.node,
     detailedNow =
       d && !vm.optional.telemetry && !d.retained && M.fresh(d.seenAt, 20),
-    ports = d?.interfaces?.rows || [];
+    quick = vm.fast?.devices?.find((z) => z.seriesKey === d?.seriesKey),
+    ports = (d?.interfaces?.rows || []).map((p) => {
+      const v = quick?.ports.find(
+        (x) => x.key === p.seriesKey && x.index === p.index,
+      );
+      if (!v || !M.fresh(new Date(v.at * 1000).toISOString(), 1.25)) return p;
+      const utilization =
+        v.speedMbps > 0 && M.finite(v.rxBps) && M.finite(v.txBps)
+          ? Math.max(v.rxBps, v.txBps) / (v.speedMbps * 10000)
+          : null;
+      return {
+        ...p,
+        rxBps: v.rxBps,
+        txBps: v.txBps,
+        speedMbps: v.speedMbps,
+        oper: v.oper,
+        rapid: true,
+        utilization,
+        intervalSeconds: v.intervalSeconds,
+        rateReason:
+          "流量取自 30 秒采样 · " +
+          new Date(v.at * 1000).toLocaleTimeString("zh-CN", {
+            timeZone: "Asia/Shanghai",
+            hour12: false,
+          }),
+      };
+    });
   $("drawerName").textContent = displayName(name);
   $("drawerSubtitle").textContent = [
     displayName(name) !== name ? name : null,
@@ -886,7 +931,7 @@ async function openDevice(name, show = true) {
     ["活跃 / 全部端口", num(b.port_up) + " / " + num(b.ports)],
   ];
   $("drawerBody").innerHTML =
-    `<div class="status ${r.st.rank >= 3 || hardwareAlert(name) ? "warn" : ""}">${hardwareAlert(name) ? esc(hardwareText(name)) + (r.st.key === "normal" ? "" : " · " + esc(reason(r))) : esc(reason(r))}<br><span class="small">${advice(r)}${M.platform(b) ? " · 此型号平台计数不参与错误告警" : ""}</span></div><dl class="meta-grid">${fields.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl><div class="drawer-actions"><a href="other-devices.html?${n ? "device=" + encodeURIComponent(n.id) : "q=" + encodeURIComponent(name)}">连接与终端位置</a><a href="inventory.html?q=${encodeURIComponent(name)}">历史资产台账</a><button class="quiet-button" data-device-events="${esc(name)}">此设备的事件</button></div><section class="drawer-section"><h3>端口状态与流量</h3><p class="small">${d ? (detailedNow ? "详细采样 " : "当前缺测，以下为历史采样 ") + date(d.seenAt) + " · " + esc(quality(d.status)) : "详细采样尚未取得"} · RX/TX 为采样区间平均值。详情保留打开时的采样，可重新打开查看更新。</p><div class="toolbar"><label>筛选端口<input type="search" id="portQuery" placeholder="名称 / 备注"></label><label class="check"><input id="portActive" type="checkbox" checked>只看连接或有新增错误的端口</label></div><div class="scroller"><table><thead><tr><th>端口 / 备注</th><th>状态 / 速率</th><th>RX / TX</th><th>错误增量 / 丢弃</th></tr></thead><tbody id="portRows"></tbody></table></div><div id="portInspector"></div></section><section class="drawer-section"><h3>设备基本信息与健康</h3>${healthSummary(d, detailedNow)}${tables(d)}</section><section class="drawer-section"><h3>最近的事件</h3>${
+    `<div class="status ${r.st.rank >= 3 || hardwareAlert(name) ? "warn" : ""}">${hardwareAlert(name) ? esc(hardwareText(name)) + (r.st.key === "normal" ? "" : " · " + esc(reason(r))) : esc(reason(r))}<br><span class="small">${advice(r)}${M.platform(b) ? " · 此型号平台计数不参与错误告警" : ""}</span></div><dl class="meta-grid">${fields.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl><div class="drawer-actions">${d?.power ? '<a href="power.html?device=' + encodeURIComponent(d.id) + '">PoE 端口与 AP</a>' : ""}<a href="other-devices.html?${n ? "device=" + encodeURIComponent(n.id) : "q=" + encodeURIComponent(name)}">连接与终端位置</a><a href="inventory.html?q=${encodeURIComponent(name)}">历史资产台账</a><button class="quiet-button" data-device-events="${esc(name)}">此设备的事件</button></div><section class="drawer-section"><h3>端口状态与流量</h3><p class="small">${d ? (detailedNow ? "详细采样 " : "当前缺测，以下为历史采样 ") + date(d.seenAt) + " · " + esc(quality(d.status)) : "详细采样尚未取得"} · ${quick ? "标注 30 秒的流量取自核心与汇聚轮询，错误及其他指标为 10 分钟采样。" : "RX/TX 为 10 分钟区间平均值。"}详情保留打开时的采样。</p><div class="toolbar"><label>筛选端口<input type="search" id="portQuery" placeholder="名称 / 备注"></label><label class="check"><input id="portActive" type="checkbox" checked>只看连接或有新增错误的端口</label></div><div class="scroller"><table><thead><tr><th>端口 / 备注</th><th>状态 / 速率</th><th>RX / TX</th><th>错误增量 / 丢弃</th></tr></thead><tbody id="portRows"></tbody></table></div><div id="portInspector"></div></section><section class="drawer-section"><h3>设备基本信息与健康</h3>${healthSummary(d, detailedNow)}${tables(d)}</section><section class="drawer-section"><h3>最近的事件</h3>${
       vm.events
         .filter((e) => e.n === name && e.type !== "平台计数")
         .slice(0, 8)
@@ -896,6 +941,9 @@ async function openDevice(name, show = true) {
         )
         .join("") || '<p class="small">已导出范围内没有相关事件。</p>'
     }</section>`;
+  const powered = new Map(
+    (d?.power?.ports || []).filter((p) => p.index).map((p) => [p.index, p]),
+  );
   function drawPorts() {
     const q = M.norm($("portQuery").value);
     $("portRows").innerHTML =
@@ -904,13 +952,15 @@ async function openDevice(name, show = true) {
           (p) =>
             (!$("portActive").checked ||
               p.oper === 1 ||
+              [3, 4, 6].includes(powered.get(p.index)?.state) ||
+              powered.get(p.index)?.hpState === 1 ||
               p.deltaInErrors ||
               p.deltaOutErrors) &&
             (!q || M.norm(p.name + " " + p.alias).includes(q)),
         )
         .map(
           (p) =>
-            `<tr><td class="mono"><button class="link-button" data-port="${esc(p.index)}">${esc(p.name)}</button><small>${esc(p.alias)}</small></td><td>${!detailedNow ? badge("状态待核", "warning") : badge(p.oper === 1 ? "连接" : p.oper === 2 ? "断开" : "未知", p.oper === 1 ? "good" : "muted")}<small>${num(p.speedMbps)} Mbps · ${p.admin === 1 ? "已启用" : p.admin === 2 ? "已禁用" : "启用状态未知"}</small></td><td class="mono">${detailedNow ? rate(p.rxBps) : "—"}<small>TX ${detailedNow ? rate(p.txBps) : "—"}</small></td><td>${num(p.deltaInErrors)} / ${num(p.deltaOutErrors)}<small>丢弃 ${num(p.deltaInDiscards)} / ${num(p.deltaOutDiscards)} · ${esc(p.rateReason || "")}</small></td></tr>`,
+            `<tr><td class="mono"><button class="link-button" data-port="${esc(p.index)}">${esc(p.name)}</button><small>${esc(p.alias)}</small>${powered.has(p.index) ? '<a href="power.html?device=' + encodeURIComponent(d.id) + "&port=" + encodeURIComponent(p.index) + '">PoE ' + (detailedNow && Number.isFinite(powered.get(p.index).watts) ? powered.get(p.index).watts.toFixed(2) + " W" : "待核") + " →</a>" : ""}</td><td>${!detailedNow ? badge("状态待核", "warning") : badge(p.oper === 1 ? "连接" : p.oper === 2 ? "断开" : "未知", p.oper === 1 ? "good" : "muted")}<small>${num(p.speedMbps)} Mbps · ${p.admin === 1 ? "已启用" : p.admin === 2 ? "已禁用" : "启用状态未知"}</small></td><td class="mono">${detailedNow ? rate(p.rxBps) : "—"}${p.rapid ? " · 30秒" : ""}<small>TX ${detailedNow ? rate(p.txBps) : "—"}</small></td><td>${num(p.deltaInErrors)} / ${num(p.deltaOutErrors)}<small>丢弃 ${num(p.deltaInDiscards)} / ${num(p.deltaOutDiscards)} · ${esc(p.rateReason || "")}</small></td></tr>`,
         )
         .join("") ||
       '<tr><td colspan="4" class="empty">没有符合条件的有效端口样本。</td></tr>';

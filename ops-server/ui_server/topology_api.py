@@ -16,6 +16,11 @@ import sqlite3
 import time
 from urllib.parse import urlparse, parse_qs
 
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'relations'))
+import position_history
+import trends
+
 LOCK = threading.Lock()
 ROOT = Path(os.environ.get('OPS_TOPOLOGY_DIR', '/srv/ops-dashboard/topology'))
 KEY_FILE = Path(os.environ.get('OPS_TOPOLOGY_KEY', '/srv/ops-dashboard/relations/site/topology-edit.key'))
@@ -41,6 +46,7 @@ def versions():
     result={'data/'+key+'.json':version(DATA/(key+'.json')) for key in FEEDS}
     result['api/topology']=version(ROOT/'current.json')
     result['api/summary']=result['data/telemetry.json']
+    result['api/power']=result['api/summary']
     result['api/coverage']=result['api/summary']
     return result
 
@@ -56,7 +62,9 @@ def telemetry(ident=None):
             devices={d['id']:d for d in data['devices']}
             summary=[]
             for d in devices.values():
-                item={k:v for k,v in d.items() if k not in ('tables','interfaces')}
+                item={k:v for k,v in d.items() if k not in ('tables','interfaces','power')}
+                if d.get('power'):
+                    item['poeCount']=len(d['power']['ports'])
                 item['summaryOnly']=True
                 cols=('index','name','alias','speedMbps','oper','rxBps','txBps','deltaInErrors','deltaOutErrors','seriesKey')
                 item['interfaces']={'rows':[{k:p[k] for k in cols if k in p} for p in d.get('interfaces',{}).get('rows',[])]}
@@ -156,6 +164,47 @@ def query_series(con,kind,device,port,hours):
                 response['legacyReason']='升级前按名称保存，未核对设备和接口身份，单独留存'
     response['points']=samples(device,port)
     return response
+
+
+def fast():
+    path=METRICS_DB.parent/'fast.json'
+    value=json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {'devices':[]}
+    hints=ROOT/'learned-links.json'
+    value['hints']=json.loads(hints.read_text(encoding='utf-8')) if hints.is_file() else []
+    return value
+
+
+def poe():
+    feed=telemetry()
+    result=[]
+    for item in feed['devices']:
+        d=telemetry(item['id'])
+        if not d or not d.get('power'):
+            continue
+        result.append({k:d.get(k) for k in ('name','role','model','id','seriesKey','address','seenAt','retained','status','power')})
+    return dict(generatedAt=feed['generatedAt'],devices=result)
+
+
+def trend(params):
+    device=params.get('device',[''])[0]
+    port=params.get('port',[''])[0]
+    kind=params.get('kind',[''])[0]
+    if kind not in trends.FIELDS or not all(re.fullmatch('[A-Za-z0-9._-]{1,80}',v) for v in (device,port)):
+        raise ValueError()
+    hours=max(1,min(24*400,int(params.get('hours',['24'])[0])))
+    hourly=params.get('resolution',[''])[0]!='detail' and hours>(48 if kind=='uplink' else 168)
+    if not hourly:
+        hours=min(2160,hours)
+    # Long fine-grained exports use bounded windows. Never silently truncate a range.
+    if not hourly and hours> (48 if kind=='uplink' else 168):
+        raise ValueError()
+    with closing(sqlite3.connect(METRICS_DB.resolve().as_uri()+'?mode=ro',uri=True,timeout=3)) as con:
+        end=int(time.time())
+        if not hourly and 'end' in params:
+            end=max(end-90*86400+hours*3600,min(end,int(params['end'][0])))
+        points=trends.query(con,kind,device,port,hours,hourly,end)
+        return dict(points=[p for p in points if p['at']<=end],kind=kind,hours=hours,
+                    resolution='hour' if hourly else 'detail',period=3600 if hourly else 30 if kind=='uplink' else 600)
 
 
 def validate(value):
@@ -267,7 +316,43 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def do_POST(self):
+        if self.path!='/api/locations':
+            return self.reply(404,{'error':'not found'})
+        try:
+            expected=KEY_FILE.read_text().strip()
+        except OSError:
+            return self.reply(503,{'error':'尚未启用历史查阅'})
+        supplied=self.headers.get('X-Topology-Key','')
+        if not expected or not hmac.compare_digest(expected.encode(),supplied.encode()):
+            return self.reply(403,{'error':'请使用维护密钥查阅接入历史'})
+        try:
+            size=int(self.headers.get('Content-Length','0'))
+            if self.headers.get('Content-Type','').split(';')[0]!='application/json' or not 0<size<=512:
+                raise ValueError()
+            request=json.loads(self.rfile.read(size))
+            dbfile=METRICS_DB.parent/'positions.sqlite3'
+            with closing(sqlite3.connect(dbfile.resolve().as_uri()+'?mode=ro',uri=True,timeout=3)) as db:
+                result=position_history.lookup(db,request['mac'],int(time.time()),request.get('detail') is True)
+            return self.reply(200,{'records':result})
+        except (ValueError,KeyError,TypeError):
+            return self.reply(400,{'error':'请提供完整的终端 MAC'})
+        except sqlite3.Error:
+            return self.reply(503,{'error':'接入历史尚不可读'})
+
     def do_GET(self):
+        if self.path in ('/api/fast','/api/power'):
+            try:
+                return self.reply(200,fast() if self.path=='/api/fast' else poe())
+            except (OSError,ValueError,TypeError,KeyError):
+                return self.reply(503,{'error':'本轮监测数据未取得'})
+        if self.path.startswith('/api/trend?'):
+            try:
+                return self.reply(200,trend(parse_qs(urlparse(self.path).query)))
+            except (TypeError,ValueError,KeyError):
+                return self.reply(400,{'error':'历史参数无效'})
+            except (OSError,sqlite3.Error):
+                return self.reply(503,{'error':'历史暂不可读'})
         if self.path=='/api/versions':
             return self.reply(200,versions())
         if self.path=='/api/coverage':
