@@ -42,10 +42,11 @@
           <option value="offline">当前离线</option>
           <option value="leftRun">H3C 非运行</option>
           <option value="frequent">反复离线或退出运行</option>
-          <option value="downgraded">协商降速</option>
+          <option value="downgraded">AP 确认降速</option>
+          <option value="portDrop">端口降速，AP 待核</option>
           <option value="slow">低于千兆</option>
           <option value="unknown">AP 状态待核</option>
-          <option value="noSpeed">速率待核</option>
+          <option value="noSpeed">AP 速率待核</option>
         </select>
         <select id="order" aria-label="选择排序">
           <option value="priority">异常优先</option>
@@ -97,9 +98,10 @@
             15 分钟的有效样本。时间线上每个标记对应一次采样，空白时段没有记录。
           </p>
           <p>
-            低于千兆表示当前协商速率低于 1 Gbps。协商降速要求同一端口、同一 AP
-            的 MAC 地址连续匹配，且相邻有效采样间隔不超过 15
-            分钟。仅凭同名线索无法确认降速。
+            端口约每 10 分钟采样，LLDP 邻居约每 30 分钟更新。相邻有效采样间隔不超过
+            15 分钟且端口速率下降时，页面提示端口降速。两轮有各自独立的 LLDP
+            观测且匹配同一 AP 地址时，才确认 AP 降速。仅同名的邻居只作接入口线索。
+            低于千兆表示已匹配 AP 的端口协商速率低于 1 Gbps。
           </p>
           <p>
             AP 和交换机的当前采样有效期为 20 分钟。接入口依据 65 分钟内的唯一

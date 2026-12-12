@@ -14,17 +14,26 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'relations'))
+sys.path.insert(0, str(ROOT/'ui_server'))
 import trends
+import topology_api
 
-spec = importlib.util.spec_from_file_location('ops_backup',ROOT/'collector/backup.py')
-backup = importlib.util.module_from_spec(spec)
-if os.name == 'nt':
-    # The production lock is POSIX-only. Keep SQLite, tar and filesystem I/O real.
-    lock = SimpleNamespace(LOCK_EX=2,LOCK_NB=4,flock=lambda *_: None)
-    with patch.dict(sys.modules,fcntl=lock):
-        spec.loader.exec_module(backup)
-else:
-    spec.loader.exec_module(backup)
+
+def collector(name):
+    spec = importlib.util.spec_from_file_location('ops_'+name,ROOT/'collector'/(name+'.py'))
+    module = importlib.util.module_from_spec(spec)
+    if os.name == 'nt':
+        # The production lock is POSIX-only. Keep SQLite, tar and filesystem I/O real.
+        lock = SimpleNamespace(LOCK_EX=2,LOCK_NB=4,flock=lambda *_: None)
+        with patch.dict(sys.modules,fcntl=lock):
+            spec.loader.exec_module(module)
+    else:
+        spec.loader.exec_module(module)
+    return module
+
+
+backup = collector('backup')
+repair = collector('repair_history')
 
 DAY = trends.DAY
 AT = 1797091200 // DAY * DAY + 3600
@@ -85,6 +94,48 @@ class TrendRetention(unittest.TestCase):
         trends.record(self.db,[],AT+DAY)
         p, = trends.query(self.db,'power','device','port',24,True,AT+300)
         self.assertEqual((p['watts'],p['samples'],p['denied']),(8,1,1))
+
+    def test_partial_first_and_last_hours_preserve_exact_samples_and_events(self):
+        start = AT + 1800
+        end = start + 169*3600
+        for at,watts in [(start-1,95),(start+600,40),(start+1200,40),
+                         (start+3600,12),(end,32),(end+1,109)]:
+            trends.record(self.db,[power(at,watts)],at)
+        for rolled in (False,True):
+            if rolled:
+                trends.record(self.db,[],end+DAY)
+            points=trends.query(self.db,'power','device','port',169,True,end)
+            self.assertEqual([(p['at'],p['wattsMax'],p['denied']) for p in points],
+                             [(start,40,2),(AT+3600,12,1),(end-1800,32,1)])
+            self.assertEqual([p.get('partialHour',False) for p in points],[True,False,True])
+
+    def test_expired_partial_hour_is_reported_instead_of_using_full_total(self):
+        trends.record(self.db,[power(AT,12),power(AT+600,30)],AT+600)
+        trends.record(self.db,[],AT+92*DAY)
+        gaps=[]
+        points=trends.query(self.db,'power','device','port',92*24,True,AT+92*DAY+300,gaps=gaps)
+        self.assertEqual(points,[])
+        self.assertEqual(gaps,[dict(start=AT+300,end=AT+3599,reason='partial-hour-detail-unavailable')])
+
+    def test_historical_api_end_never_moves_forward_at_retention_boundary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/'metrics.sqlite3'
+            end = AT - 89*DAY
+            with closing(sqlite3.connect(path)) as db,db:
+                for at in (end-DAY-1,end-DAY,end-1,end+600,end+3*DAY):
+                    trends.record(db,[power(at,40)],at)
+            def request(cutoff,hours):
+                params=dict(kind=['power'],device=['device'],port=['port'],
+                            hours=[str(hours)],end=[str(cutoff)])
+                return topology_api.trend(params)
+            with patch.object(topology_api,'METRICS_DB',path),patch.object(topology_api.time,'time',return_value=AT):
+                result=request(end,168)
+                self.assertEqual((result['end'],result['start'],result['clipped']),(end,AT-90*DAY,True))
+                self.assertEqual([p['at']-end for p in result['points']],[-DAY,-1])
+                self.assertEqual(request(end-DAY-1,168)['points'],[])
+                hourly=request(end,169)
+                self.assertEqual(hourly['end'],end)
+                self.assertEqual(sum(p['denied'] for p in hourly['points']),3)
 
 
 class RestoreSets(unittest.TestCase):
@@ -147,6 +198,40 @@ class RestoreSets(unittest.TestCase):
                 p, = trends.query(db,'power','device','port',48,hourly,AT+DAY)
                 self.assertEqual(p['watts'],12)
 
+    def test_clean_restore_rebuilds_empty_runtime_paths_and_checks_lock(self):
+        (self.base/'relations/state').mkdir()
+        (self.base/'relations/state/run.lock').touch()
+        (self.base/backup.COLLECTION_LOCK).write_text('must not restore old contents')
+        archive=Path(backup.backup(self.base)['archive'])
+        root=self.base/'restored'
+        backup.restore(archive,root)
+        self.assertEqual(backup.check_runtime(root)['runtime'],'ok')
+        lock=root/backup.COLLECTION_LOCK
+        self.assertTrue((root/'relations/state').is_dir())
+        self.assertTrue((root/'data/relations').is_dir())
+        self.assertEqual(lock.stat().st_size,0)
+        if os.name=='posix':
+            self.assertEqual(lock.stat().st_mode & 0o777,0o600)
+            self.assertEqual((root/'relations/state').stat().st_mode & 0o777,0o700)
+            lock.chmod(0o644)
+            with self.assertRaises(ValueError):
+                backup.check_runtime(root)
+            lock.chmod(0o600)
+            with lock.open('rb') as held:
+                backup.fcntl.flock(held,backup.fcntl.LOCK_EX)
+                with self.assertRaises(BlockingIOError):
+                    backup.check_runtime(root)
+        lock.write_text('unexpected')
+        with self.assertRaises(ValueError):
+            backup.check_runtime(root)
+
+    def test_failed_runtime_check_does_not_publish_restore(self):
+        archive=Path(backup.backup(self.base)['archive'])
+        root=self.base/'restored'
+        with patch.object(backup,'check_runtime',side_effect=ValueError('not ready')),self.assertRaises(ValueError):
+            backup.restore(archive,root)
+        self.assertFalse(root.exists())
+
     def test_copy_racing_a_new_snapshot_retries_only_baseline(self):
         original = backup.online_copy
         copies = []
@@ -193,6 +278,63 @@ class RestoreSets(unittest.TestCase):
         self.snapshot(10,publish=False)
         with self.assertRaises(backup.SnapshotMismatch):
             backup.verify(self.base)
+
+
+class RepairIdentity(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.data=Path(tmp.name)
+        self.db=sqlite3.connect(':memory:')
+        self.addCleanup(self.db.close)
+        self.db.executescript("""
+            CREATE TABLE snapshots(id INTEGER PRIMARY KEY,p,ts,total);
+            CREATE TABLE metrics(snap_id,n,model,area,role,alive,up_s,ports,port_up,err_in,err_out,top,
+                                 device_id,port_set,quality,uptime_at);
+            CREATE TABLE events(id INTEGER PRIMARY KEY,snap_id,ts,device,type,detail);
+        """)
+        self.original=dict(n='fixture',on=1,up_s=100,ports=8,port_up=4,err_in=2,err_out=1,
+                           top=[],id='correct',portSet='set1',quality='complete',uptimeAt='2026-12-12T12:00:00Z')
+
+    def duplicate(self,sid,first,second,original=None):
+        filename=f'{sid}.json'
+        doc=dict(ts=str(sid),devices=[original or self.original])
+        (self.data/filename).write_text(json.dumps(doc),encoding='utf8')
+        self.db.execute('INSERT INTO snapshots VALUES (?,?,?,1)',(sid,filename,str(sid)))
+        for changes in (first,second):
+            d=dict(self.original,**changes)
+            self.db.execute("INSERT INTO metrics VALUES (?,'fixture',NULL,NULL,NULL,1,100,8,4,?,1,'[]',?,?,?,?)",
+                            (sid,d['err_in'],d['id'],d['portSet'],d['quality'],d['uptimeAt']))
+        self.db.commit()
+
+    def test_all_new_fields_select_correct_metric_even_when_counters_match(self):
+        for sid,key in enumerate(repair.IDENTITY.values(),1):
+            self.duplicate(sid,{key:'wrong'},{})
+        with self.db:
+            self.assertEqual(repair.repair(self.db,self.data)['archived'],4)
+        rows=self.db.execute('SELECT device_id,port_set,quality,uptime_at FROM metrics').fetchall()
+        self.assertEqual([tuple(r) for r in rows],[('correct','set1','complete',self.original['uptimeAt'])]*4)
+        with self.db:
+            self.assertEqual(repair.repair(self.db,self.data)['archived'],0)
+
+    def test_indistinguishable_rows_report_conflict_and_roll_back_other_repairs(self):
+        self.duplicate(1,{'id':'wrong'},{})
+        self.duplicate(2,{},{})
+        with self.assertRaises(repair.RepairConflict) as conflict:
+            repair.repair(self.db,self.data)
+        self.assertEqual(conflict.exception.report['snapshot'],2)
+        self.assertEqual(len(conflict.exception.report['matches']),2)
+        self.assertFalse(self.db.in_transaction)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM metrics').fetchone()[0],4)
+
+    def test_old_schema_and_old_json_still_use_the_matching_counters(self):
+        old={k:v for k,v in self.original.items() if k not in repair.IDENTITY.values()}
+        self.duplicate(1,{'err_in':17},{},old)
+        for column in repair.IDENTITY:
+            self.db.execute('ALTER TABLE metrics DROP COLUMN '+column)
+        with self.db:
+            self.assertEqual(repair.repair(self.db,self.data)['archived'],1)
+        self.assertEqual(self.db.execute('SELECT err_in FROM metrics').fetchone()[0],2)
 
 
 if __name__=='__main__':

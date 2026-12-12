@@ -43,13 +43,14 @@ def peer_key(address):
 
 def neighbors(relations, now):
     """Retain only unique, current, directly observed switch-to-peer bindings."""
-    if not isinstance(relations, dict) or relations.get('attempt', {}).get('status') not in (None, 'completed', 'partial'):
+    if not isinstance(relations, dict) or relations.get('attempt', {}).get('status') not in ('completed', 'partial'):
         return {}
     finished = relations.get('finishedAt') or relations.get('observedAt')
-    if finished and not fresh(epoch(finished), now, LLDP_LIVE):
+    if not fresh(epoch(finished), now, LLDP_LIVE):
         return {}
     nodes = {n['id']: n for n in relations.get('nodes', [])}
     ports = defaultdict(list)
+    addresses = Counter()
     for edge in relations.get('edges', []):
         at = epoch(edge.get('seenAt'))
         if (edge.get('kind') != 'lldp' or edge.get('current') is not True or
@@ -61,15 +62,18 @@ def neighbors(relations, now):
         label = name(peer.get('name'))
         labeled = remote.upper().startswith('MAC ')
         address = mac(remote[4:] if labeled else remote)
-        if not address and not re.search(r'\bAP\b|无线接入点|access point', peer.get('role') or '', re.I):
+        if address:
+            addresses[address] += 1
+        role = peer.get('role') or ''
+        if not address and not re.search(r'(?<![a-z0-9])AP(?![a-z0-9])|无线接入点|access point', role, re.I):
             label = ''
-        if (peer.get('identityConflict') or peer.get('category') == '基础设备' or
+        if (not peer or peer.get('identityConflict') or peer.get('category') == '基础设备' or
+                re.search(r'打印机|IP 电话|printer', role, re.I) or
                 nodes.get(local[0], {}).get('identityConflict') or edge.get('ambiguous') or
                 (labeled and not address)):
             address = label = None
         # Even an unidentified second neighbor makes the port ambiguous.
         ports[local].append((address, label, at))
-    addresses = Counter(address for rows in ports.values() for address, _, _ in rows if address)
     labels = Counter(label for rows in ports.values() for _, label, _ in rows if label)
     result = {}
     for port, entries in ports.items():
@@ -96,9 +100,20 @@ def save_speed(db, devices, relations=None, now=None):
         device TEXT, port TEXT, at INTEGER, peer BLOB, speed REAL,
         PRIMARY KEY(device,port,at)) WITHOUT ROWID''')
     db.execute('CREATE INDEX IF NOT EXISTS port_speed_expiry ON port_speed(at)')
+    # Keep the original five-column port_speed table writable by older collectors.
+    # The primary key identifies the port poll. A neighbor poll is independent.
+    db.execute('''CREATE TABLE IF NOT EXISTS port_speed_evidence(
+        device TEXT, port TEXT, at INTEGER, seen INTEGER, cycle INTEGER,
+        PRIMARY KEY(device,port,at)) WITHOUT ROWID''')
+    db.execute('CREATE INDEX IF NOT EXISTS port_speed_evidence_expiry ON port_speed_evidence(at)')
+    db.execute('DELETE FROM port_speed_evidence WHERE at < ?', (now - RETENTION,))
     db.execute('DELETE FROM port_speed WHERE at < ?', (now - RETENTION,))
     peers = neighbors(relations, now)
-    samples = []
+    cycle = None
+    if peers:
+        cycle = epoch(relations.get('observedAt') or relations.get('attempt',{}).get('at')
+                      or relations.get('finishedAt'))
+    evidence = []
     for d in devices:
         at = epoch(d.get('seenAt'))
         if d.get('retained') or not d.get('seriesKey') or not fresh(at, now):
@@ -109,8 +124,13 @@ def save_speed(db, devices, relations=None, now=None):
             peer, _, seen = peers.get((d['id'], name(p.get('name'))), (None, None, None))
             if not fresh(seen, at, LLDP_LIVE):
                 peer = None
-            samples.append((d['seriesKey'], p['key'], at, peer_key(peer), live_speed(p)))
-    db.executemany('INSERT OR IGNORE INTO port_speed VALUES (?,?,?,?,?)', samples)
+            key = (d['seriesKey'], p['key'], at)
+            inserted = db.execute('INSERT OR IGNORE INTO port_speed VALUES (?,?,?,?,?)',
+                                  (*key, peer_key(peer), live_speed(p))).rowcount
+            # A replay must never enrich a previous, unidentified port poll.
+            if inserted and peer and cycle is not None:
+                evidence.append((*key, seen, cycle))
+    db.executemany('INSERT OR REPLACE INTO port_speed_evidence VALUES (?,?,?,?,?)', evidence)
 
 
 def observed_online(controller, ap):
@@ -143,10 +163,12 @@ def history(db, now):
                 (now - WINDOW, now)):
             timelines[controller, ap].append(dict(at=at, online=bool(online) if online in (0, 1) else None))
     if 'port_speed' in tables:
-        for device, key, at, peer, speed in db.execute(
-                'SELECT device,port,at,peer,speed FROM port_speed WHERE at BETWEEN ? AND ? ORDER BY at DESC',
-                (now - LIVE - MAX_GAP, now)):
-            speeds[device, key].append((at, peer, speed))
+        query = ('SELECT device,port,at,peer,speed,seen,cycle FROM port_speed '
+                 'LEFT JOIN port_speed_evidence USING(device,port,at)' if 'port_speed_evidence' in tables else
+                 'SELECT device,port,at,peer,speed,NULL,NULL FROM port_speed')
+        for device, key, at, peer, speed, seen, cycle in db.execute(
+                query+' WHERE at BETWEEN ? AND ? ORDER BY at DESC', (now - LIVE - MAX_GAP, now)):
+            speeds[device, key].append((at, peer, speed, seen, cycle))
     return timelines, speeds
 
 
@@ -194,38 +216,68 @@ def attach(row, match, speeds, now):
     row.update(deviceId=None, device=None, port=None, index=None, watts=None,
                speed=None, link=None, slow=False, downgraded=False, previousSpeed=None,
                speedAt=None, previousSpeedAt=None, lldpAt=None,
+               peerVerified=False, peerAt=None, previousPeerAt=None,
+               portAt=None, portSpeed=None, portDowngraded=False,
+               previousPortSpeed=None, previousPortAt=None,
                basis='未取得唯一 LLDP 接入口', speedReason='接入口待核实')
     if not match:
         return
     d, p, address, seen = match
     row.update(deviceId=d['id'], device=d.get('name'), port=p.get('name'), index=str(p['index']),
+               deviceKey=d.get('seriesKey'), portKey=p.get('key'),
                lldpAt=seen, basis='LLDP 与 AP 地址匹配' if address else 'LLDP 唯一同名线索')
     at = epoch(d.get('seenAt'))
     if d.get('retained') or not fresh(at, now):
         row['speedReason'] = '交换机采样缺测或已过期'
         return
+    # The port has a real speed even when its occupant is unknown. Keep these
+    # fields separate from AP-attributed readings and compare only adjacent polls.
+    speed = live_speed(p)
+    row.update(portAt=at,portSpeed=speed)
     recent = speeds.get((d.get('seriesKey'), p.get('key')), [])
-    key = peer_key(address)
-    if (recent and recent[0][0] == at and recent[0][1] is not None
-            and recent[0][1] != key):
-        row['speedReason'] = '接入设备已变化，等待新采样'
+    current = recent[0] if recent and recent[0][0] == at else None
+    if current and current[2] == speed and speed is not None and len(recent)>1:
+        before, _, previous, _, _ = recent[1]
+        if previous is not None and 0 < at - before <= MAX_GAP:
+            row.update(previousPortSpeed=previous, previousPortAt=before, portDowngraded=speed < previous)
+    if not address:
+        row['speedReason'] = '仅同名，未核实 AP 地址'
         return
+    if not row['apCurrent']:
+        row['speedReason'] = 'AP 采样缺测或已过期'
+        return
+    key = peer_key(address)
+    if current and (current[1] != key or current[2] != speed):
+        row['speedReason'] = '采样时未确认该 AP，等待新采样'
+        return
+    # A newer LLDP snapshot can corroborate a stored match. It cannot by
+    # itself establish who occupied the port at an earlier time.
+    sampled = current[3] if current else None
+    if not fresh(sampled, at, LLDP_LIVE):
+        sampled = seen if fresh(seen, at, LLDP_LIVE) else None
+    if sampled is None:
+        row['speedReason'] = '邻居观测晚于端口采样，等待新采样'
+        return
+    row.update(peerVerified=True, peerAt=sampled)
     if fresh(epoch(d['power'].get('at') or d['seenAt']), now):
         row['watts'] = p.get('watts')
     row['link'] = p.get('link')
-    speed = live_speed(p)
     if speed is None:
         row['speedReason'] = '未确认链路在线' if row['link'] != 1 else '未取得协商速率'
         return
     row.update(speed=speed, speedAt=at, slow=speed < 1000, speedReason=None)
-    if not address:
+    if row['previousPortSpeed'] is None:
         return
-    # Require the same observed MAC in both polls. Never infer prior occupancy
-    # from a current LLDP lookup or compare through a missing/down interval.
-    if len(recent) < 2 or recent[0] != (at, key, speed):
+    before, peer, previous, prior_seen, prior_cycle = recent[1]
+    _, _, _, current_seen, current_cycle = current
+    # LLDP runs less often than port polling. Two uses of the same cached
+    # announcement confirm only a physical port change, never an AP downgrade.
+    if peer != key or not fresh(prior_seen, before, LLDP_LIVE):
         return
-    before, peer, previous = recent[1]
-    if peer == key and previous is not None and 0 < at - before <= MAX_GAP:
+    row['previousPeerAt'] = prior_seen
+    if (fresh(current_seen,at,LLDP_LIVE) and before < current_seen
+            and prior_cycle is not None and current_cycle is not None
+            and prior_cycle < current_cycle):
         row.update(previousSpeed=previous, previousSpeedAt=before, downgraded=speed < previous)
 
 
@@ -243,7 +295,7 @@ def summarize(db, wireless, telemetry, relations, now):
         row = dict(id=ap['id'], controller=c.get('name'), controllerId=c.get('id'),
                    name=ap.get('name'), model=ap.get('model'), mac=ap.get('mac'), seenAt=at,
                    eventType='leftRun' if c.get('kind') == 'h3c-ac' else 'offline',
-                   state=ap.get('state'), online=observed_online(c, ap) if live else None,
+                   state=ap.get('state'), apCurrent=live, online=observed_online(c, ap) if live else None,
                    clients=ap.get('clients') if live else None, **transitions(timeline))
         attach(row, bindings.get(i), speeds, now)
         rows.append(row)

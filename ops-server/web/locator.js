@@ -68,6 +68,38 @@
         vm.adj.get(id).push(x);
       }
     const docs = [];
+    const model = vm.layout;
+    const overlay =
+      model?.nodes &&
+      model?.edges &&
+      vm.quick &&
+      vm.controllers &&
+      !vm.errors.some((k) => ["layout", "quick", "controllers"].includes(k))
+        ? TopologyData.withHints(model, vm.controllers, vm.quick.hints)
+        : [];
+    const bindingsByNode = new Map();
+    for (const edge of overlay) {
+      if (
+        !edge.inferred &&
+        !(
+          model.confirmed &&
+          (edge.medium === "virtual" || edge.feature === "现场核对的逻辑聚合")
+        )
+      )
+        continue;
+      for (const side of ["a", "b"]) {
+        const id = edge[side];
+        if (!/控制器/.test(vm.nodes.get(id)?.role || "")) continue;
+        const far = side === "a" ? "b" : "a";
+        const name = vm.nodes.get(edge[far])?.name;
+        if (name)
+          bindingsByNode.set(id, {
+            text: name + " " + edge[far + "Port"] + " ↔ " + edge[side + "Port"],
+            at: edge.observedAt || model.updatedAt,
+            label: edge.inferred ? "聚合方向推断" : "已维护逻辑连接",
+          });
+      }
+    }
     for (const n of vm.nodes.values()) {
       const edges = vm.adj.get(n.id) || [],
         location = edges
@@ -82,7 +114,8 @@
         mac: "",
         type: n.role,
         source: n.category,
-        at: n.seenAt,
+        hint: bindingsByNode.get(n.id),
+        at: n.seenAt || bindingsByNode.get(n.id)?.at,
         current: nativeLive() && n.status === "complete",
         exact: [n.name, n.address],
         fields: [
@@ -107,9 +140,12 @@
       vm.errors.includes("providers") ? null : vm.providers,
     );
     for (const r of evidence) {
-      const ident = vm.identities.get(r.id) || {},
-        n = vm.nodes.get(r.registeredId);
+      const ident = vm.identities.get(r.id) || {};
       const native = vm.nodes.get(seeds.get(r.locations?.[0]?.seed)?.nativeId);
+      const n =
+        nativeLive() &&
+        AccessModel.binding(r, vm.nodes.get(r.registeredId), native?.scope);
+      if (!n) r.registeredId = null;
       const address = AccessModel.evidence(ident, native?.scope, stations);
       const ips = address.ips;
       const locations = r.locations,
@@ -157,9 +193,11 @@
           ? "位置待核"
           : rec.stable
             ? "连续同口"
-            : !rec.vlan
-              ? "VLAN 待核"
-              : "单轮学习",
+            : rec.aggregationUnknown
+              ? "聚合成员待核"
+              : !rec.vlan
+                ? "VLAN 待核"
+                : "单轮学习",
         at: rec.at,
         current,
         raw: rec,
@@ -172,7 +210,7 @@
     // Enrich a wireless record with a registered name only through the provider's
     // verified hardware binding, matching management scope and VLAN. IP alone is not identity.
     const bindings = new Map();
-    for (const r of vm.records) {
+    for (const r of evidence) {
       const registered = vm.nodes.get(r.registeredId),
         identity = vm.identities.get(r.id);
       if (
@@ -207,6 +245,7 @@
             !c.retained &&
             !s.retained &&
             s.associated === true &&
+            live(s.seenAt, 20) &&
             live(c.seenAt, 20),
           exact: [registered?.name, s.ip, s.mac].filter(Boolean),
           fields: [
@@ -238,6 +277,7 @@
             !c.retained &&
             !a.retained &&
             a.online === true &&
+            live(a.seenAt, 20) &&
             live(c.seenAt, 20),
           exact: [a.name, a.ip, a.mac].filter(Boolean),
           fields: [a.name, a.ip, a.mac, a.model, a.group, a.location, c.name],
@@ -274,9 +314,11 @@
           ? "多处学习或身份冲突 · 待核"
           : d.raw.stable
             ? "连续同口"
-            : !d.raw.vlan
-              ? "VLAN 待核"
-              : "单轮线索") +
+            : d.raw.aggregationUnknown
+              ? "聚合成员待核"
+              : !d.raw.vlan
+                ? "VLAN 待核"
+                : "单轮线索") +
         " · " +
         d.raw.name +
         " " +
@@ -302,32 +344,18 @@
         ? lldp.length + " 条邻居关系可核对"
         : edges.length
           ? "仅有转发方向，末端待确认"
-          : "本轮缺少连接位置证据";
+          : d.hint
+            ? d.hint.label + " · " + d.hint.text
+            : "本轮缺少连接位置证据";
   }
   function filtered() {
     const q = $("search").value,
       kind = $("category").value;
     return vm.docs
-      .map((d) => {
-        const score = M.searchScore(q, d.exact, d.fields);
-        if (
-          !score &&
-          $("historical").checked &&
-          d.address?.other?.includes(q.trim())
-        )
-          return {
-            ...d,
-            score: 1,
-            current: false,
-            source: "旧 IP 线索",
-            historicalIP: true,
-            ip: q.trim() + " · 时效待核",
-          };
-        return { ...d, score };
-      })
+      .map((d) => AccessModel.match(q, d, $("historical").checked))
       .filter(
         (d) =>
-          d.score &&
+          d &&
           (!kind || kind === "all" || kind === d.kind) &&
           ($("historical").checked || d.current),
       )
@@ -358,14 +386,15 @@
     const all = filtered(),
       pages = Math.max(1, Math.ceil(all.length / vm.limit));
     vm.page = Math.max(0, Math.min(vm.page, pages - 1));
+    const warning = AccessModel.selectionWarning($("search").value, all);
     if (!all.some((d) => d.id === vm.selected))
-      vm.selected = requested ? null : all[0]?.id || null;
+      vm.selected = requested || warning ? null : all[0]?.id || null;
     const shown = all.slice(vm.page * vm.limit, (vm.page + 1) * vm.limit);
     $("resultTitle").textContent = $("search").value.trim()
       ? "检索结果"
       : "设备目录";
     $("resultCount").textContent =
-      all.length + " 条匹配记录（不同来源可能指向同一设备）";
+      all.length + " 条匹配记录 · " + (warning || "不同来源可能指向同一设备");
     $("pages").textContent = vm.page + 1 + " / " + pages;
     $("prev").disabled = vm.page === 0;
     $("next").disabled = vm.page >= pages - 1;
@@ -379,7 +408,10 @@
       '<div class="empty"><strong>没有找到匹配记录</strong>请核对名称或地址，或清除筛选。尚未登记、离线及覆盖外设备可能没有记录。</div>';
     for (const b of $("results").querySelectorAll("button"))
       b.onclick = () => select(b.dataset.result, true);
-    renderDetail(all.find((d) => d.id === vm.selected));
+    if (warning && !vm.selected && !requested) {
+      $("detail").innerHTML =
+        '<div class="status warn">' + e(warning) + "</div>";
+    } else renderDetail(all.find((d) => d.id === vm.selected));
   }
   function select(id, scroll = false) {
     requested = id.startsWith("node:") ? id : null;
@@ -435,13 +467,24 @@
         ? "已取得邻居关系"
         : active.length
           ? "只能定位转发方向"
-          : "暂时不能确认连接位置";
+          : d.hint
+            ? d.hint.label
+            : "暂时不能确认连接位置";
     const details = (x) => {
       const mine = x.a === n.id,
         peer = vm.nodes.get(mine ? x.b : x.a);
       return `<div class="location-item"><div><a href="${nodeHref(peer?.id || "")}" data-native="${e(peer?.id || "")}">${e(peer?.name || "未登记对象")}</a><div class="port">${e(mine ? x.bPort : x.aPort)}</div><small>${e(x.confidence)}${x.vlan ? " · VLAN " + x.vlan : ""}<br>${e((x.methods || []).join(" · "))}</small></div><span>${edgeLive(x) ? "本轮取得" : "历史留存"}<br>${date(x.seenAt)}</span></div>`;
     };
     return (
+      (d.hint
+        ? '<div class="location-item"><div><b>' +
+          e(d.hint.text) +
+          "</b><small>" +
+          e(d.hint.label) +
+          " · " +
+          e(date(d.hint.at)) +
+          ' · 未取得物理口配对证据</small></div><a href="dashboard.html#topology">查看拓扑 →</a></div>'
+        : "") +
       facts([
         ["管理地址", n.address || "未登记"],
         ["设备角色", n.role],
@@ -450,7 +493,7 @@
         ["身份来源", n.discovery],
         ["最近有效观测", date(n.seenAt)],
       ]) +
-      `<div class="location-verdict"><strong>${verdict}</strong><p>${cand.length ? "候选端口基于当前取证范围；不能仅凭转发表认定物理直连。" : neighbors.length ? "双端互证与单端通告分别标注，按端口和原时间判断。" : "上联、聚合与共享方向都可能看到同一地址；以下线索不等于终端直接接入这些端口。"}</p></div><h3>优先核对的连接线索</h3>${best.map(details).join("") || '<div class="detail-empty">尚无有效连接记录。可查看采集覆盖，或补充现场接线信息。</div>'}<div class="detail-links"><a href="inventory.html?q=${encodeURIComponent(n.name)}">资产台账</a><a href="provider-evidence.html?device=${encodeURIComponent(n.id)}">跨来源核对</a>${n.category === "基础设备" ? '<a href="dashboard.html#devices">设备运行状态</a>' : ""}</div><details><summary>全部 ${all.length} 条关系与取证时间</summary>${all.map(details).join("")}</details>`
+      `<div class="location-verdict"><strong>${verdict}</strong><p>${cand.length ? "候选端口基于当前取证范围；不能仅凭转发表认定物理直连。" : neighbors.length ? "双端互证与单端通告分别标注，按端口和原时间判断。" : "上联、聚合与共享方向都可能看到同一地址；以下线索不等于终端直接接入这些端口。"}</p></div><h3>优先核对的连接线索</h3>${best.map(details).join("") || (d.hint && "暂无独立的 LLDP 直连通告。") || '<div class="detail-empty">尚无有效连接记录。可查看采集覆盖，或补充现场接线信息。</div>'}<div class="detail-links"><a href="inventory.html?q=${encodeURIComponent(n.name)}">资产台账</a><a href="provider-evidence.html?device=${encodeURIComponent(n.id)}">跨来源核对</a>${n.category === "基础设备" ? '<a href="dashboard.html#devices">设备运行状态</a>' : ""}</div><details><summary>全部 ${all.length} 条关系与取证时间</summary>${all.map(details).join("")}</details>`
     );
   }
   function addressDetail(d) {
@@ -458,9 +501,9 @@
     if (!a) return "";
     const rows = a.labels.map(
       (c) =>
-        `<li>${e(c.ip)} · ${e(c.source)} · ${e(date(c.at))} · ${c.disagree ? "与 AC 地址不同" : c.usable ? "网关采样" : "历史或待核"}</li>`,
+        `<li>${e(c.ip)} · ${e(c.source)} · 行观测 ${e(date(c.at))}${c.tableAt ? " · 表读取 " + e(date(c.tableAt)) : ""} · ${c.otherMac ? "AC 在同域同 VLAN 记录了其他 MAC" : c.disagree ? "与 AC 地址不同" : c.usable ? "网关采样" : "历史或待核"}</li>`,
     );
-    if (a.disagree)
+    if (a.disagree && a.wireless.length)
       rows.unshift(
         "<li>AC 当前关联地址 " +
           e(a.wireless.join(" / ")) +
@@ -709,6 +752,9 @@
     $("refresh").disabled = true;
     const files = {
       native: "data/relations/other-devices.json",
+      layout: "api/topology",
+      quick: "api/fast",
+      controllers: "api/summary",
       providers: "data/relations/provider-evidence.json",
       access: "api/access",
       identities: "data/relations/endpoint-search.json",

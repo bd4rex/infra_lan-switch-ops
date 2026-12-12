@@ -15,6 +15,7 @@ import ap_health
 import power
 import position_history
 import trends
+import quality
 import time
 
 from collect_relations import read, publish, registered, baseline_locked, schedule_window, now
@@ -171,11 +172,13 @@ def run(config, only=None, output=None, state_dir=None):
             print('metrics already running')
             return
         if baseline_locked(Path(cfg['baselineLock'])) or schedule_window(datetime.now()) < 30:
+            if not only:quality.skipped(state,'metrics','基线巡检占用窗口')
             print('metrics deferred for baseline')
             return
         clock = datetime.now()
         budget = min(schedule_window(clock), 325 - ((clock.minute*60+clock.second)%600)) if not only else min(100,schedule_window(clock))
         if budget < 25:
+            if not only:quality.skipped(state,'metrics','采集时间不足')
             print('metrics deferred for the next scheduled observation')
             return
         end = time.monotonic()+budget
@@ -189,7 +192,7 @@ def run(config, only=None, output=None, state_dir=None):
         specs = read(HERE / 'metric-profiles.json')['groups']
         previous = {v['id']:v for v in read(state / 'previous.json', {}).values() if v.get('id')}
         old_wireless = {c['id']: c for c in read(out / 'wireless.json', {}).get('controllers', []) if c.get('id')}
-        def poll(t):
+        def poll_one(t):
             old = previous.get(managed_id(t), {})
             active, kind = profiles(t)
             result = dict(id=managed_id(t), name=t['n'], address=t['ip'], model=t.get('model'), role=t.get('role'), kind=kind, status='unavailable', attemptedAt=now(), tables={})
@@ -222,9 +225,15 @@ def run(config, only=None, output=None, state_dir=None):
                 return result
             except (ReadError, OSError, ValueError):
                 return dict(old or result, retained=True, status='unavailable', attemptedAt=now())
+        def poll(t):
+            t0=time.monotonic()
+            row=poll_one(t)
+            row['elapsedMs']=round(1000*(time.monotonic()-t0))
+            return row
         # Controllers first: their table windows are longer. Four bounded readers, no target expansion.
         targets.sort(key=lambda t: (-read_budget(t,profiles(t)[1]), previous.get(managed_id(t), {}).get('seenAt') or ''))
         started = now()
+        t0=time.monotonic()
         with ThreadPoolExecutor(max_workers=4) as pool:
             devices = list(pool.map(poll, targets))
         updated = {d['id']: d for d in devices}
@@ -232,12 +241,16 @@ def run(config, only=None, output=None, state_dir=None):
         history(state, devices, controllers, None if only else cfg['output'])
         if not only:
             try:
-                position_history.capture(state,out,controllers)
+                position=position_history.capture(state,out,controllers)
             except (sqlite3.Error,OSError,ValueError,KeyError,TypeError) as exc:
+                position=None
                 print("position history skipped",type(exc).__name__)
         publish(state / 'previous.json', updated, 0o600)
         publish(out / 'telemetry.json', dict(schema=1, generatedAt=now(), startedAt=started, intervalMinutes=10, retentionDays=30, devices=devices), 0o644)
         publish(out / 'wireless.json', dict(schema=1, generatedAt=now(), controllers=controllers), 0o644)
+        if not only:
+            quality.metric_run(state,devices,previous,time.monotonic()-t0,position)
+            quality.baseline_runs(state,out/'ops.db')
         print(json.dumps({'devices': len(devices), 'states': {s: sum(d['status'] == s for d in devices) for s in ('complete', 'partial', 'unavailable', 'deferred')}, 'controllers': [{k: c[k] for k in ('name', 'status')} | {'aps':len(c['aps']), 'stations':len(c['stations'])} for c in controllers]}, ensure_ascii=False))
 
 

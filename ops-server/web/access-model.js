@@ -5,6 +5,32 @@
       ? require("./ops-model.js")
       : root.OpsModel;
   const tuple = (...a) => JSON.stringify(a);
+  function match(query, doc, historical) {
+    const address = M.ip(query), hardware = M.mac(query);
+    if (address) {
+      const current = doc.address?.ips || [doc.ip];
+      if (current.some((v) => M.ip(v) === address)) return { ...doc, score: 100 };
+      if (historical && doc.address?.other?.some((v) => M.ip(v) === address))
+        return { ...doc, score: 1, current: false, historicalIP: true,
+          source: "旧 IP 或待核线索", ip: address + " · 时效待核" };
+      return null;
+    }
+    if (hardware)
+      return M.mac(doc.mac) === hardware ? { ...doc, score: 100 } : null;
+    const score = M.searchScore(query, doc.exact, doc.fields);
+    return score ? { ...doc, score } : null;
+  }
+  function selectionWarning(query, rows) {
+    const q = M.norm(query);
+    if (!q || !rows.length) return "";
+    if (M.ip(q) || M.mac(q)) {
+      if (rows.length > 1) return "同一地址有多条记录，请核对 MAC、管理域和观测时间后选择。";
+      if (rows[0].historicalIP) return "只找到旧 IP 或待核地址，请手动选择记录查看原始证据。";
+    } else if (/^(?:\d{1,3}\.)+\d{0,3}$|^[a-f0-9]*:[a-f0-9:.]*$|^(?:[a-f0-9]{2}-)+[a-f0-9]{0,2}$|^[a-f0-9]{4}\.[a-f0-9.]*$/.test(q)) {
+      return "地址片段只用于筛选，请核对完整地址后选择记录。";
+    }
+    return "";
+  }
   function identities(feed, index) {
     if (
       !feed?.generatedAt ||
@@ -31,11 +57,21 @@
       }));
       return {
         ...r,
+        registeredId: !r.identityConflict && M.fresh(r.identityAt, 120, now)
+          ? r.registeredId : null,
         locations,
         access: locations.some((l) => l.accessHint),
         current: locations.some((l) => l.current),
       };
     });
+  }
+  function binding(record, native, scope, now) {
+    if (!record?.registeredId || record.identityConflict || !scope ||
+        native?.id !== record.registeredId || native.identityConflict ||
+        native.scope !== scope || native.status !== "complete" ||
+        !M.fresh(record.identityAt, 120, now) || !M.fresh(native.seenAt, 65, now) ||
+        Date.parse(native.seenAt) !== Date.parse(record.identityAt)) return null;
+    return native;
   }
   function claims(controllers, nodes, now) {
     const result = new Map();
@@ -53,9 +89,15 @@
           s.ip === "0.0.0.0"
         )
           continue;
-        const key = tuple(scope, String(s.vlan), M.mac(s.mac));
+        const address = M.ip(s.ip);
+        if (!address || address === "::") continue;
+        const hardware = M.mac(s.mac);
+        const key = tuple(scope, String(s.vlan), hardware);
+        const reverse = tuple(scope, String(s.vlan), address);
         if (!result.has(key)) result.set(key, new Set());
-        result.get(key).add(s.ip);
+        if (!result.has(reverse)) result.set(reverse, new Set());
+        result.get(key).add(address);
+        result.get(reverse).add(hardware);
       }
     }
     return result;
@@ -68,16 +110,21 @@
       valid = [],
       other = [];
     const labels = all.map((c) => {
-      const disagree = Boolean(
-        associates?.size && (!associates.has(c.ip) || associates.size > 1),
-      );
+      const address = M.ip(c.ip);
+      const owners = stations.get(tuple(scope, String(identity.vlan), address));
+      const otherMac = Boolean(owners?.size &&
+        (!owners.has(M.mac(identity.mac)) || owners.size > 1));
+      const disagree = otherMac || Boolean(
+        associates?.size && (!associates.has(address) || associates.size > 1));
       const usable =
-        !disagree &&
+        !!scope && !!identity.vlan && !!address && !!M.mac(identity.mac) && !disagree &&
         c.verified === true &&
         c.kind === "gateway" &&
+        (c.source !== "librenms" ||
+          ["updated_at", "last_seen", "last_seen_at"].includes(c.timeSource)) &&
         M.fresh(c.at, 120, now);
       if (usable) valid.push(c.ip);
-      return { ...c, usable, disagree };
+      return { ...c, usable, disagree, otherMac };
     });
     const ips = [...new Set(valid)];
     for (const ip of identity.ips || []) if (!ips.includes(ip)) other.push(ip);
@@ -105,7 +152,7 @@
       " 条待核"
     );
   }
-  const api = { identities, assess, claims, evidence, quality };
+  const api = { identities, assess, claims, evidence, quality, match, selectionWarning, binding };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.AccessModel = api;
 })(typeof window === "object" ? window : globalThis);

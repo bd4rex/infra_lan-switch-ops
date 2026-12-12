@@ -4,7 +4,7 @@ const P = require("../web/power-model.js"),
   T = require("../web/topology-data.js");
 test("hardware limit and measured consumption are not the same as allocation", () => {
   const g = P.summary(
-    { capacity: 370, allocated: 300, watts: 180, state: 1, threshold: 80 },
+    { capacity: 370, reportedCapacity: 370, allocated: 300, watts: 180, state: 1, threshold: 80 },
     true,
   );
   assert.equal(g.available, 70);
@@ -31,6 +31,61 @@ test("idle ports, cumulative denials and low demand do not raise shortage alarms
     assert.equal(P.status(p, true).tone, "danger");
   assert.equal(P.status({ state: 3, link: 2 }, true).tone, "warning");
   assert.equal(P.status({ state: 3, link: 2 }, false).tone, "muted");
+});
+test("a zero budget or nominal rating cannot imply spare power", () => {
+  const g = { capacity: 370, nominalCapacity: 370, state: 1, allocated: 10, watts: 4 };
+  const conflict = P.summary({ ...g, reportedCapacity: 0 }, true);
+  assert.equal(conflict.capacity, 0);
+  assert.equal(conflict.available, null);
+  assert.equal(conflict.attention, true);
+  assert.equal(conflict.conflict, true);
+  const zero = P.summary({ ...g, reportedCapacity: 0, allocated: 0, watts: 0 }, true);
+  assert.equal(zero.available, 0);
+  assert.equal(zero.full, true);
+  assert.equal(zero.conflict, false);
+  const missing = P.summary({ ...g, reportedCapacity: null }, true);
+  assert.equal(missing.nominalOnly, true);
+  assert.equal(missing.available, null);
+  assert.equal(missing.attention, false);
+  assert.equal(P.summary({capacity: 370, allocated: 10, state: 1}, true).available, null);
+});
+test("PoE uses AP monitor identity, sample time and H3C non-running status", () => {
+  const stamp = Math.floor(Date.now() / 1000), now = stamp * 1000;
+  const at = new Date(now).toISOString(), mac = "02:00:00:00:00:01";
+  const edge = { a: "s", b: "peer", aPort: "1", bPort: "MAC " + mac, seenAt: at, kind: "lldp", current: true };
+  const rel = { finishedAt: at, attempt: { status: "completed" },
+    nodes: [{ id: "peer", name: "A", role: "无线 AP" }], edges: [edge] };
+  const peer = {
+    mac, deviceId: "s", index: "7", port: "1", deviceKey: "d", portKey: "p",
+    name: "A", controller: "H3C", eventType: "leftRun", state: "config",
+    online: false, seenAt: at, lldpAt: stamp, portAt: stamp, peerVerified: true, apCurrent: true,
+  };
+  const feed = { devices: [{ id: "s", seriesKey: "d", seenAt: at, name: "sw",
+    power: { at, groups: [{ id: "1" }], ports: [
+      { id: "1.1", key: "p", group: "1", name: "1", index: "7", link: 1, speed: 100, state: 3 },
+    ] } }] };
+  const port = (overrides = {}) => P.build(feed, rel, { rows: [{...peer, ...overrides}] }, now)[0].ports[0];
+  assert.equal(P.apStatus(port().peer), "非运行");
+  assert.match(port().label, /非运行/);
+  assert.doesNotMatch(port().label, /离线/);
+  assert.equal(P.apStatus(port({ eventType: "offline", state: "down" }).peer), "离线");
+  for (const change of [{ peerVerified: false }, { portAt: stamp - 1 }, { apCurrent: false },
+                        { portKey: "previous" }, { lldpAt: stamp - 1 }]) {
+    assert.equal(port(change).peer.controller, undefined);
+    assert.equal(port(change).issues.length, 0);
+    assert.equal(port(change).speed, 100);
+  }
+  const legacy = { controllers: [{ name: "AC", seenAt: at, aps: [peer] }] };
+  rel.edges.push({ ...edge, aPort: "2" });
+  for (const source of [legacy, { rows: [peer] }]) {
+    const peers = P.neighbors(rel, source, now);
+    assert.equal(peers.get("s|1").controller, undefined);
+    assert.equal(peers.get("s|2").controller, undefined);
+  }
+  rel.edges = [{ ...edge, bPort: "eth0" }];
+  rel.nodes[0].role = "打印机";
+  assert.equal(P.neighbors(rel, legacy, now).get("s|1").controller, undefined);
+  assert.equal(port().peer.controller, undefined);
 });
 test("neighbor uniqueness and stale wireless records", () => {
   const now = Date.now(),

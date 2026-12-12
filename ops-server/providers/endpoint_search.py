@@ -19,7 +19,7 @@ def build_index(lookup, generated_at):
                     ips.append(str(address))
             except ValueError:
                 continue
-        evidence=[{k:item.get(k) for k in ('ip','kind','at','source','seed','verified')}
+        evidence=[{k:item.get(k) for k in ('ip','kind','at','source','seed','verified','timeSource','tableAt')}
                   for item in record.get('claims',[]) if item.get('ip') in ips]
         rows.append(dict(claims=evidence,id=key, mac=':'.join(hardware[i:i+2] for i in range(0,12,2)), ips=sorted(set(ips)), vlan=record.get('vlan')))
     return dict(schema=1, generatedAt=generated_at, records=rows)

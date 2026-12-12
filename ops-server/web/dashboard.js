@@ -137,7 +137,7 @@ async function json(path) {
 }
 function path(r) {
   const p = r?.p || "history/" + r?.file;
-  if (!/^history\/\d{8}\/snap-\d{6}\.json$/.test(p))
+  if (!/^history\/\d{8}\/snap-(?:\d{8}-)?\d{6}\.json$/.test(p))
     throw Error("快照路径无效");
   return p;
 }

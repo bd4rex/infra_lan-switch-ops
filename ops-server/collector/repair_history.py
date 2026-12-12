@@ -5,13 +5,35 @@ import datetime
 import fcntl
 import json
 import sqlite3
+import sys
 from contextlib import closing
 from pathlib import Path
+
+
+IDENTITY = {'device_id':'id', 'port_set':'portSet', 'quality':'quality', 'uptime_at':'uptimeAt'}
+
+
+class RepairConflict(ValueError):
+    """A compact report for operators. Never guess between equivalent candidates."""
+    def __init__(self, sid, name, rows, matches, fields):
+        self.report = dict(error='ambiguous metric' if matches else 'no matching metric',
+                           snapshot=sid, device=name, fields=list(fields),
+                           candidates=[r['rowid'] for r in rows],
+                           matches=[r['rowid'] for r in matches])
+        super().__init__(json.dumps(self.report, ensure_ascii=False))
 
 
 def repair(db, data):
     db.row_factory=sqlite3.Row
     db.execute('BEGIN IMMEDIATE')
+    try:
+        return repair_transaction(db, data)
+    except Exception:
+        db.rollback()
+        raise
+
+
+def repair_transaction(db, data):
     db.execute('CREATE TABLE IF NOT EXISTS metric_audit(snap_id INT, original_rowid INT, original_json TEXT)')
     db.execute('CREATE TABLE IF NOT EXISTS event_audit(id INTEGER PRIMARY KEY, original_json TEXT, reason TEXT)')
     conflicts=db.execute('SELECT snap_id,n FROM metrics GROUP BY snap_id,n HAVING count(*)>1').fetchall()
@@ -20,17 +42,26 @@ def repair(db, data):
     for sid,name in conflicts:
         if sid not in cache:
             s=db.execute('SELECT p,ts FROM snapshots WHERE id=?',(sid,)).fetchone()
-            doc=json.loads((data/s['p']).read_text())
+            doc=json.loads((data/s['p']).read_text(encoding='utf-8'))
             unique={d['n']:d for d in doc['devices']}
             if len(unique)!=len(doc['devices']) or doc['ts']!=s['ts']:
                 raise ValueError('ambiguous original snapshot')
             cache[sid]=unique
-        original=cache[sid][name]
+        original=cache[sid].get(name)
         rows=db.execute('SELECT rowid,* FROM metrics WHERE snap_id=? AND n=? ORDER BY rowid',(sid,name)).fetchall()
-        matches=[r for r in rows if all(r[k]==original.get('on' if k=='alive' else k) for k in
-            ('model','area','role','alive','up_s','ports','port_up','err_in','err_out')) and json.loads(r['top'])==original.get('top',[])]
-        if not matches:
-            raise ValueError('original data cannot select a matching metric')
+        if original is None:
+            raise RepairConflict(sid,name,rows,[],[])
+        # Old copies can lack the newer columns, and old JSON may omit some
+        # fields. Compare every identifier that is present on both sides.
+        fields={k:original.get(k) for k in
+                ('model','area','role','up_s','ports','port_up','err_in','err_out')}
+        fields['alive']=original.get('on')
+        fields.update((column,original[key]) for column,key in IDENTITY.items()
+                      if column in rows[0].keys() and key in original)
+        matches=[r for r in rows if all(r[k]==v for k,v in fields.items())
+                 and json.loads(r['top'])==original.get('top',[])]
+        if len(matches)!=1:
+            raise RepairConflict(sid,name,rows,matches,fields)
         for r in rows:
             if r['rowid']!=matches[0]['rowid']:
                 db.execute('INSERT INTO metric_audit VALUES (?,?,?)',(sid,r['rowid'],json.dumps(dict(r),ensure_ascii=False)))
@@ -72,4 +103,8 @@ def run(base):
 if __name__=='__main__':
     p=argparse.ArgumentParser()
     p.add_argument('--base',type=Path,required=True)
-    print(json.dumps(run(p.parse_args().base)))
+    try:
+        print(json.dumps(run(p.parse_args().base)))
+    except RepairConflict as exc:
+        print(json.dumps(exc.report,ensure_ascii=False),file=sys.stderr)
+        raise SystemExit(2)

@@ -117,7 +117,7 @@ class Position(unittest.TestCase):
         feed=dict(generatedAt=at,devices=[dict(key='S',nativeId='n',sources={k:src for k in ('netdisco','librenms')})])
         loc=dict(seed='S',port='1',accessHint=True,reports=dict(netdisco=at,librenms=at))
         candidate=dict(id='i',locations=[loc],locationStatus='唯一接入口线索')
-        args=(feed,[candidate],[dict(id='i',mac='02:00:00:00:00:01')],{'n':dict(name='switch')})
+        args=(feed,[candidate],[dict(id='i',mac='02:00:00:00:00:01')],{'n':dict(name='switch',scope='default')})
         self.assertEqual(len(list(positions.wired(*args,now))),1)
         self.assertFalse(list(positions.wired(*args,now+8000)))
         loc['reports'].pop('netdisco')

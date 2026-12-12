@@ -72,8 +72,11 @@
     const frequent = !stale && r.frequent === true;
     const mapped = !!r.deviceId && r.index != null && String(r.index) !== "";
     const portLive = !stale && mapped && fresh(r.lldpAt, end, 65);
+    const portSpeed = portLive && fresh(r.portAt, end) && finite(r.portSpeed) &&
+      r.portSpeed > 0 ? r.portSpeed : null;
     const speed =
       portLive &&
+      r.peerVerified !== false &&
       r.link === 1 &&
       fresh(r.speedAt, end) &&
       finite(r.speed) &&
@@ -86,9 +89,12 @@
       finite(r.previousSpeed) &&
       r.previousSpeed > speed;
     const slow = speed != null && speed < 1000;
+    const portDrop = !downgraded && portSpeed != null && r.portDowngraded === true &&
+      fresh(r.previousPortAt, r.portAt, 15) && r.previousPortAt < r.portAt &&
+      finite(r.previousPortSpeed) && r.previousPortSpeed > portSpeed;
     const disconnected = portLive && r.link === 2;
     const issue =
-      offline || leftRun || frequent || downgraded || slow || disconnected;
+      offline || leftRun || frequent || downgraded || portDrop || slow || disconnected;
     const health =
       online == null
         ? "状态待核"
@@ -109,7 +115,8 @@
       health,
       event: h3c ? "退出运行" : "离线",
       speed,
-      watts: portLive && finite(r.watts) ? r.watts : null,
+      portSpeed,
+      watts: portLive && r.peerVerified !== false && finite(r.watts) ? r.watts : null,
       speedReason: stale
         ? "上次采样"
         : disconnected
@@ -123,6 +130,7 @@
         leftRun,
         slow,
         downgraded,
+        portDrop,
         unknown: online == null,
         noSpeed: speed == null,
       },
@@ -131,7 +139,7 @@
           ? 6
           : frequent
             ? 5
-            : disconnected || downgraded
+            : disconnected || downgraded || portDrop
               ? 4
               : slow
                 ? 3
@@ -207,7 +215,7 @@
     ["offline", "当前离线"],
     ["leftRun", "H3C 非运行"],
     ["frequent", "反复异常"],
-    ["downgraded", "协商降速"],
+    ["downgraded", "AP 确认降速"],
     ["slow", "低于千兆"],
   ];
   const strip = (d) =>
@@ -243,7 +251,11 @@
     const port = esc(r.device || "入口待核");
     const name = d.powerUrl ? `<a href="${esc(d.powerUrl)}">${port}</a>` : port;
     const change = d.flags.downgraded
-      ? "降速 · 原 " + lineRate(r.previousSpeed)
+      ? "AP 降速 · 原 " + lineRate(r.previousSpeed)
+      : d.flags.portDrop
+        ? "端口降速 · 原 " + lineRate(r.previousPortSpeed) + "，AP 待核"
+      : d.speed == null && d.portSpeed != null
+        ? "仅端口 · " + d.speedReason
       : d.flags.slow
         ? "低于千兆"
         : d.speed == null
@@ -256,7 +268,7 @@
       <td>${d.flags.frequent ? '<span class="alert">反复 · ' + esc(dropText(d)) + "</span>" : esc(dropText(d))}
         ${finite(r.lastDrop) ? "<small>最近 " + clock(r.lastDrop) + "</small>" : ""}</td>
       <td data-title="接入口">${name}<small>${esc(r.port || r.basis)}</small></td>
-      <td data-title="协商速率">${lineRate(d.speed)}<small class="${d.flags.slow || d.flags.downgraded ? "alert" : ""}">${esc(change)}</small></td>
+      <td data-title="协商速率">${lineRate(d.speed ?? d.portSpeed)}<small class="${d.flags.slow || d.flags.downgraded || d.flags.portDrop ? "alert" : ""}">${esc(change)}</small></td>
       <td data-title="实测功率">${watt(d)}</td></tr>`;
   }
   let data,
@@ -285,16 +297,22 @@
       ["接入交换机 / 端口", [r.device, r.port].filter(Boolean).join(" · ")],
       ["邻居证据", r.basis],
       ["LLDP 观测时间", stamp(r.lldpAt)],
+      ["本轮端口对应的 LLDP 时间", stamp(r.peerAt)],
+      ["前轮端口对应的 LLDP 时间", stamp(r.previousPeerAt)],
       ["端口实测功率", watt(d)],
       [
-        "协商速率",
+        "AP 协商速率",
         d.speed == null
           ? d.speedReason
           : lineRate(d.speed) + (d.flags.slow ? " · 低于千兆" : ""),
       ],
-      ["交换机速率采样", stamp(r.speedAt)],
+      ["交换机端口速率", lineRate(d.portSpeed ?? d.speed)],
+      ["交换机速率采样", stamp(r.portAt ?? r.speedAt)],
+      ["端口速率变化", d.portSpeed != null && finite(r.previousPortSpeed)
+        ? lineRate(r.previousPortSpeed) + " → " + lineRate(d.portSpeed) +
+          (d.flags.portDrop ? "，仅确认端口降速，AP 身份待核" : "") : "待取得可比样本"],
       [
-        "前次可比速率",
+        "同一 AP 前次速率",
         d.speed != null && finite(r.previousSpeed)
           ? lineRate(r.previousSpeed) + (d.flags.downgraded ? " → 已降速" : "")
           : "待取得可比样本",

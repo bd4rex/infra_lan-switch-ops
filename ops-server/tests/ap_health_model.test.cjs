@@ -141,3 +141,24 @@ test("AP filters support normalized MAC and controller-specific port searches", 
     0,
   );
 });
+test("a port change remains visible when LLDP cannot prove an AP change", () => {
+  const raw = {
+    ...ap,
+    peerVerified: false,
+    portAt: end - 120,
+    portSpeed: 100,
+    previousPortAt: end - 720,
+    previousPortSpeed: 1000,
+    portDowngraded: true,
+  };
+  const d = item(raw);
+  assert.equal(d.speed, null);
+  assert.equal(d.watts, null);
+  assert.equal(d.portSpeed, 100);
+  assert.equal(d.flags.portDrop, true);
+  assert.equal(d.flags.downgraded, false);
+  assert.equal(d.flags.slow, false);
+  assert.deepEqual(select([d], { scope: "portDrop" }), [d]);
+  assert.equal(item({ ...raw, previousPortAt: end - 1200 }).flags.portDrop, false);
+  assert.equal(item({ ...raw, portAt: end - 1201 }).portSpeed, null);
+});

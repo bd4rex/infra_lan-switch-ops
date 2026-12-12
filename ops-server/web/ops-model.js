@@ -157,9 +157,25 @@
       .normalize("NFKC")
       .toLocaleLowerCase()
       .trim();
+  function ip(value) {
+    const s = norm(value);
+    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(s)) {
+      const octets = s.split(".").map(Number);
+      return octets.every((x) => x <= 255) ? octets.join(".") : "";
+    }
+    const raw = s.startsWith("[") && s.endsWith("]") ? s.slice(1, -1) : s;
+    if ((!raw.includes("::") && raw.split(":").length < 7) || !/^[a-f0-9:.]+$/.test(raw)) return "";
+    try {
+      return new URL("http://[" + raw + "]/").hostname.slice(1, -1);
+    } catch {
+      return "";
+    }
+  }
   const mac = (v) => {
-    const s = norm(v).replace(/[:.\-\s]/g, "");
-    return /^[0-9a-f]{12}$/.test(s) ? s : "";
+    const s = norm(v);
+    if (!/^(?:[a-f0-9]{12}|(?:[a-f0-9]{2}[:.\-\s]){5}[a-f0-9]{2}|(?:[a-f0-9]{4}[:.\-]){2}[a-f0-9]{4})$/.test(s))
+      return "";
+    return s.replace(/[:.\-\s]/g, "");
   };
   function searchScore(query, exact, fields) {
     const q = norm(query);
@@ -167,12 +183,10 @@
     const terms = q.split(/\s+/),
       values = exact.map(norm),
       hay = fields.map(norm).join(" ");
-    const hardware = mac(q);
-    if (
-      values.includes(q) ||
-      (hardware && values.some((v) => mac(v) === hardware))
-    )
-      return 100;
+    const address = ip(q), hardware = mac(q);
+    if (address) return values.some((v) => ip(v) === address) ? 100 : 0;
+    if (hardware) return values.some((v) => mac(v) === hardware) ? 100 : 0;
+    if (values.includes(q)) return 100;
     if (values.some((v) => v.startsWith(q))) return 70;
     return terms.every((t) => hay.includes(t)) ? 30 : 0;
   }
@@ -376,6 +390,7 @@
     nearest,
     norm,
     mac,
+    ip,
     searchScore,
     findInterface,
   };

@@ -19,6 +19,7 @@ from urllib.parse import urlparse, parse_qs
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'relations'))
 import ap_health
+import quality_view
 import position_history
 import trends
 
@@ -197,6 +198,26 @@ def access_feed(summary=False):
     return data
 
 
+def monitor_quality(hours):
+    def read_feed(name):
+        try:
+            return json.loads((DATA/name).read_text(encoding='utf-8'))
+        except (OSError,ValueError):
+            return {}
+    try:devices=telemetry()
+    except (OSError,ValueError):devices={}
+    try:quick=fast()
+    except (OSError,ValueError):quick={}
+    from contextlib import ExitStack
+    with ExitStack() as stack:
+        def connect(path):
+            return stack.enter_context(closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True,timeout=2)))
+        db=connect(METRICS_DB)
+        db.execute('BEGIN')
+        baseline=read_feed("index.json")
+        return quality_view.summary(db,baseline,devices,quick,read_feed('relations/other-devices.json'),int(time.time()),hours)
+
+
 def ap_monitor():
     def load(path):
         return json.loads((DATA/path).read_text(encoding='utf-8'))
@@ -224,13 +245,18 @@ def trend(params):
     # Long fine-grained exports use bounded windows. Never silently truncate a range.
     if not hourly and hours> (48 if kind=='uplink' else 168):
         raise ValueError()
+    now=int(time.time())
+    end=min(now,int(params['end'][0])) if 'end' in params else now
+    floor=trends.months_ago(now) if hourly else now-90*trends.DAY
+    requested=end-hours*trends.HOUR
+    start=max(requested,floor)
+    gaps=[]
     with closing(sqlite3.connect(METRICS_DB.resolve().as_uri()+'?mode=ro',uri=True,timeout=3)) as con:
-        end=int(time.time())
-        if not hourly and 'end' in params:
-            end=max(end-90*86400+hours*3600,min(end,int(params['end'][0])))
-        points=trends.query(con,kind,device,port,hours,hourly,end)
-        return dict(points=[p for p in points if p['at']<=end],kind=kind,hours=hours,
-                    resolution='hour' if hourly else 'detail',period=3600 if hourly else 30 if kind=='uplink' else 600)
+        # Retention may shorten a window, but never move its requested end forward.
+        points=trends.query(con,kind,device,port,hours,hourly,end,earliest=floor,gaps=gaps) if start<=end else []
+    return dict(points=points,kind=kind,hours=hours,start=start if start<=end else None,end=end,
+                clipped=requested<floor,coverageGaps=gaps,resolution='hour' if hourly else 'detail',
+                period=3600 if hourly else 30 if kind=='uplink' else 600)
 
 
 def validate(value):
@@ -367,6 +393,16 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(503,{'error':'接入历史尚不可读'})
 
     def do_GET(self):
+        if self.path=='/api/quality' or self.path.startswith('/api/quality?'):
+            try:
+                hours=int(parse_qs(urlparse(self.path).query).get('hours',['24'])[0])
+                if hours not in (2,24,168):raise ValueError()
+            except ValueError:
+                return self.reply(400,{'error':'只支持 2、24、168 小时'})
+            try:
+                return self.reply(200,monitor_quality(hours))
+            except (sqlite3.Error,OSError,ValueError,KeyError,TypeError):
+                return self.reply(503,{'error':'采集质量回执暂不可读'})
         if self.path in ('/api/access','/api/access?summary=1','/api/ap-health'):
             try:
                 data=ap_monitor() if self.path=='/api/ap-health' else access_feed('?' in self.path)

@@ -79,7 +79,9 @@ def summary_stats(m):
     }
 
 
-def aggregate(seeds, cache, native, native_state, secret):
+def aggregate(seeds, cache, native, native_state, secret, as_of=None):
+    if not as_of:
+        as_of = newest(*(v.get('apiAt') for data in cache.values() for v in data.values()))
     nodes = {n["id"]: n for n in native.get("nodes", [])}
     enrolled = {n["id"]: n for n in nodes.values() if n["category"] == "登记外设"}
     by_ip = defaultdict(set)
@@ -91,6 +93,7 @@ def aggregate(seeds, cache, native, native_state, secret):
         if n.get("name"):
             by_name[scope, n["name"].strip().casefold()].add(n["id"])
     verified = defaultdict(set)
+    identity_at = {}
     infra_macs = set()
     for nid, n in nodes.items():
         scope = n.get("scope", "default")
@@ -103,8 +106,11 @@ def aggregate(seeds, cache, native, native_state, secret):
                 and record.get("status") == "complete"
                 and not n.get("identityConflict")
                 and near(record.get("observedAt"), native.get("finishedAt"), 7200)
+                and recent(record.get("observedAt"), as_of)
+                and recent(native.get("finishedAt"), as_of)
             ):
                 verified[scope, mac].add(nid)
+                identity_at[nid] = record['observedAt']
         elif n["category"] == "基础设备":
             chassis = saved.get("lldp", {}).get("chassis", "")
             if chassis.startswith("4:") and valid_mac(chassis[2:]):
@@ -150,10 +156,17 @@ def aggregate(seeds, cache, native, native_state, secret):
                 if a["context"].casefold() not in ("", "default", scope.casefold()) or not a["vlan"]:
                     continue
                 vlan_arp[scope, a["vlan"], a["mac"]].add(a["ip"])
-                claims[scope, a["vlan"], a["ip"]].add(a["mac"])
+                # Older cached LibreNMS rows borrowed last_discovered. These have
+                # no row clock provenance and must stay hints after an upgrade.
+                source = a.get('timeSource') or ''
+                observed = a.get('at') if provider != 'librenms' or source in (
+                    'last_seen', 'last_seen_at', 'updated_at') else None
+                trusted = (usable_flag(data) and not data.get('arpIssue') and
+                           recent(observed,data.get('apiAt')) and recent(observed,as_of))
+                if trusted:
+                    claims[scope, a["vlan"], a["ip"]].add(a["mac"])
                 ip_evidence[scope,a["vlan"],a["mac"]].add(
-                    (a['ip'],'gateway',a.get('at') or '',s['key'],provider,
-                     usable_flag(data) and not data.get('arpIssue') and recent(a.get('at'),data.get('apiAt'))))
+                    (a['ip'],'gateway',observed or '',s['key'],provider,trusted,source,data.get('apiAt') or ''))
     locations = defaultdict(dict)
     nodesets = {}
     port_macs = defaultdict(set)
@@ -239,7 +252,7 @@ def aggregate(seeds, cache, native, native_state, secret):
                 pp["ips"].update(row.get("ips", []))
                 for ip in row.get("ips",[]):
                     # A provider can attach host IPs without a VLAN-specific observation.
-                    ip_evidence[scope,v,m].add((ip,'hint',row.get('ipTimes',{}).get(ip) or '',sk,prov,False))
+                    ip_evidence[scope,v,m].add((ip,'hint',row.get('ipTimes',{}).get(ip) or '',sk,prov,False,'',src.get('apiAt') or ''))
                 pp["ips"].update(vlan_arp.get((scope, v, m), set()))
                 c["first"] = oldest(c["first"], row.get("first"), row.get("at"))
                 c["last"] = newest(c["last"], row.get("at"))
@@ -298,13 +311,18 @@ def aggregate(seeds, cache, native, native_state, secret):
         vlan_ips = vlan_arp.get((scope, v, m), set())
         conflict = False
         address_ids = set()
+        hint_ids = set()
         for ip in vlan_ips:
+            registered = {i for i in by_ip.get((scope, ip), set()) if i in enrolled}
+            hint_ids.update(registered)
+            if m not in claims[scope,v,ip]:
+                continue
             if len(claims[scope, v, ip]) > 1:
                 conflict = True
-            address_ids.update(i for i in by_ip.get((scope, ip), set()) if i in enrolled)
+            address_ids.update(registered)
         if ids and address_ids and ids != address_ids:
             conflict = True
-        c["registeredAddressHint"] = bool(address_ids)
+        c["registeredAddressHint"] = bool(hint_ids)
         if len(mac_vlans[scope, m]) != 1 or not v:
             ids = set()
         if any(nodes.get(i, {}).get("identityConflict") for i in ids):
@@ -312,6 +330,7 @@ def aggregate(seeds, cache, native, native_state, secret):
         c["identityConflict"] = conflict or len(ids) > 1
         if len(ids) == 1 and not c["identityConflict"]:
             c["registeredId"] = next(iter(ids))
+            c["identityAt"] = identity_at[c["registeredId"]]
         c["ipHints"] = len(pp["ips"])
         for (sk, pk), loc in sorted(locations[key].items()):
             sid = by_seed[sk]["managedId"]
@@ -370,8 +389,9 @@ def aggregate(seeds, cache, native, native_state, secret):
             duplicate_scopes.add((scope, m))
         pp["ips"] = sorted(pp["ips"])
         pp["claims"] = [dict(ip=ip,kind=kind,at=at or None,seed=seed,source=source,
+                             timeSource=field or None,tableAt=table_at or None,
                              verified=bool(ok and v and not c["identityConflict"] and len(claims[scope,v,ip])==1))
-                        for ip,kind,at,seed,source,ok in sorted(ip_evidence[scope,v,m])]
+                        for ip,kind,at,seed,source,ok,field,table_at in sorted(ip_evidence[scope,v,m])]
     counts = dict(
         keys=len(candidates),
         registeredIds=len(known),

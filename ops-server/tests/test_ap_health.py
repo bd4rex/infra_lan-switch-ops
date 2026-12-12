@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'relations'))
 import ap_health as health
+import power
 
 NOW = 1797091200
 MAC = '02:00:00:00:00:01'
@@ -136,9 +137,84 @@ class APHealth(unittest.TestCase):
         health.save_speed(self.db,[self.d],self.rel,NOW)
         row, = self.rows()
         self.assertEqual((row['previousSpeed'],row['previousSpeedAt'],row['downgraded']),(1000,before,True))
+        self.assertEqual((row['previousPeerAt'],row['peerAt']),(before,NOW))
         self.assertEqual(self.db.execute('SELECT count(*) FROM port_speed').fetchone()[0],2)
         health.save_speed(self.db,[],now=NOW+7*86400+1)
         self.assertEqual(self.db.execute('SELECT count(*) FROM port_speed').fetchone()[0],0)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM port_speed_evidence').fetchone()[0],0)
+
+    def test_new_peer_does_not_inherit_earlier_unidentified_port_readings(self):
+        self.d = device(NOW-600,100)
+        health.save_speed(self.db,[self.d],{},NOW-600)
+        health.save_speed(self.db,[self.d],relations(NOW-610),NOW)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM port_speed_evidence').fetchone()[0],0)
+        row, = self.rows()
+        self.assertEqual((row['deviceId'],row['portSpeed'],row['portAt']),('S',100,NOW-600))
+        self.assertEqual((row['peerVerified'],row['speed'],row['watts'],row['slow']),(False,None,None,False))
+        self.assertIsNone(health.summarize(None,{'controllers':[self.ac]},
+            {'devices':[self.d]},self.rel,NOW)['rows'][0]['speed'])
+
+    def test_reusing_a_neighbor_observation_is_only_a_port_drop(self):
+        self.rel = relations(NOW-1800)
+        health.save_speed(self.db,[device(NOW-600,1000)],self.rel,NOW-600)
+        health.save_speed(self.db,[self.d],self.rel,NOW)
+        row, = self.rows()
+        self.assertTrue(row['portDowngraded'])
+        self.assertEqual((row['previousPortSpeed'],row['portSpeed'],row['speed']),(1000,100,100))
+        self.assertTrue(row['slow'])
+        self.assertEqual((row['previousPeerAt'],row['peerAt']),(NOW-1800,NOW-1800))
+        self.assertFalse(row['downgraded'])
+        self.assertIsNone(row['previousSpeed'])
+        # The next independent neighbor sample can still confirm a new change.
+        at = NOW+600
+        health.save_speed(self.db,[device(at,10)],relations(NOW+240),at)
+        row, = health.summarize(self.db,{'controllers':[self.ac]},
+            {'devices':[device(at,10)]},relations(NOW+240),at)['rows']
+        self.assertTrue(row['downgraded'])
+        self.assertEqual((row['previousPeerAt'],row['peerAt']),(NOW-1800,NOW+240))
+
+    def test_distinct_peer_times_in_same_discovery_cycle_are_not_two_polls(self):
+        first,second = relations(NOW-670),relations(NOW-520)
+        first['observedAt'] = second['observedAt'] = iso(NOW-700)
+        health.save_speed(self.db,[device(NOW-600,1000)],first,NOW-600)
+        health.save_speed(self.db,[self.d],second,NOW)
+        self.rel = second
+        row, = self.rows()
+        self.assertTrue(row['portDowngraded'])
+        self.assertFalse(row['downgraded'])
+
+    def test_neighbor_feed_without_times_or_current_ap_is_not_verified(self):
+        self.rel.pop('finishedAt')
+        self.assertIsNone(self.rows()[0]['deviceId'])
+        self.rel = relations()
+        self.ap.update(retained=True)
+        row, = self.rows()
+        self.assertEqual((row['portSpeed'],row['speed'],row['watts'],row['peerVerified']),(100,None,None,False))
+
+    def test_legacy_speed_rows_and_name_only_hints_are_not_ap_proof(self):
+        self.db.execute('CREATE TABLE port_speed(device,port,at,peer,speed)')
+        self.db.executemany("INSERT INTO port_speed VALUES('switch','port8',?,?,?)",
+                            [(NOW-600,health.peer_key(health.mac(MAC)),1000),
+                             (NOW,health.peer_key(health.mac(MAC)),100)])
+        self.assertFalse(self.rows()[0]['downgraded'])
+        self.rel['edges'][0]['bPort'] = 'Ethernet'
+        row, = self.rows()
+        self.assertIn('同名',row['basis'])
+        self.assertEqual((row['portSpeed'],row['speed'],row['watts']),(100,None,None))
+        self.rel['nodes'][0]['role'] = '打印机'
+        self.assertIsNone(self.rows()[0]['deviceId'])
+
+    def test_power_zero_and_missing_report_are_distinct(self):
+        for reported,expected in [(None,370),(0,0),(300,300)]:
+            d = device()
+            d.update(interfaces={'rows':[]},tables={
+                'pethMainPseEntry':{'rows':[dict(index='1',values={'pethMainPsePower':370})]},
+                'hpicfPseFeaturesEntry':{'rows':[dict(index='1',values={
+                    'hpicfPseAvailablePower':reported,'hpicfPseUsedPower':10})]}})
+            power.normalize(d,{})
+            g, = d['power']['groups']
+            self.assertEqual((g['capacity'],g['reportedCapacity'],g['nominalCapacity']),(expected,reported,370))
+            self.assertEqual(next(power.samples([d]))[4][2],expected)
 
     def test_prior_occupant_missing_link_gap_and_port_replacement_are_not_downgrades(self):
         for gap,addr,speed,key in [(600,OTHER,1000,'port8'),(901,MAC,1000,'port8'),

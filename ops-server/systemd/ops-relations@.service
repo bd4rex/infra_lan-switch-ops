@@ -18,4 +18,4 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectHome=true
 ProtectSystem=strict
-ReadWritePaths=/srv/ops-dashboard/relations/collection.lock /srv/ops-dashboard/relations/state /srv/ops-dashboard/data/relations
+ReadWritePaths=/srv/ops-dashboard/relations/metrics-state /srv/ops-dashboard/relations/collection.lock /srv/ops-dashboard/relations/state /srv/ops-dashboard/data/relations

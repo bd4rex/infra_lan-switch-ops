@@ -72,7 +72,19 @@ def read_switch(reader,target,device,denied):
         for idx,fid in table.items():
             if len(idx)==2 and 1<=idx[1]<=4094:
                 mapping[fid].add(idx[1])
-    physical={int(p['index']):p for p in device['interfaces']['rows'] if p.get('type') in (6,117)}
+    interfaces=device['interfaces']['rows']
+    lag=device.get('tables',{}).get('dot3adAggPortEntry',{})
+    field='dot3adAggPortAttachedAggID'
+    attached={row['index']:row['values'].get(field) for row in lag.get('rows',[])}
+    membership=lag.get('quality',{}).get(field,lag.get('status'))
+    has_lag=any(p.get('type')==161 for p in interfaces) or any(
+        sid==ident and re.match(r'^(?:bridge-aggregation|route-aggregation|bagg|ragg|port-channel|po\d|trk\d|lag\d)',p)
+        for sid,p in denied)
+    uncertain=membership!='complete' and not (membership=='empty-or-unsupported' and not has_lag)
+    # LLDP may advertise only the logical interface. Exclude its physical members too.
+    members={idx for idx,value in attached.items() if type(value) is int and value>0}
+    physical={int(p['index']):p for p in interfaces if p.get('type') in (6,117)
+              and p['index'] not in members}
     grouped=defaultdict(list)
     for idx,bport in ports.items():
         if not bport:
@@ -99,10 +111,13 @@ def read_switch(reader,target,device,denied):
             continue
         vids=mapping[idx[0]]
         vlan=next(iter(vids)) if len(vids)==1 else None
-        result.append(dict(device=ident,name=target['n'],scope=target.get('scope','default'),
+        result.append(dict(device=ident,name=target['n'],scope=target.get('scope'),
+            aggregationUnknown=(uncertain and attached.get(p['index'])!=0) or
+                               (p['index'] in attached and type(attached[p['index']]) is not int),
             mac=bytes.fromhex(hw).hex(':'),vlan=vlan,port=p['name'],
             key=key(ident,device['seriesKey'],p['seriesKey'],hw,str(vlan))))
-    return result,len(ports),None
+    reason='聚合成员表缺测，未确认的端口仅作线索' if any(r['aggregationUnknown'] for r in result) else None
+    return result,len(ports),reason
 
 
 def arp_claims(reader,target,device):
@@ -116,19 +131,25 @@ def arp_claims(reader,target,device):
             vlan[int(p['index'])]=int(m[1])
     at=now()
     return [dict(ip='.'.join(map(str,i[1:])),mac=v.hex(':'),vlan=vlan[i[0]],at=at,
-                 scope=target.get('scope','default'),source=target['n']+' ARP')
+                 scope=target.get('scope'),source=target['n']+' ARP')
             for i,v in raw.items() if len(i)==5 and i[0] in vlan and mac(v)]
 
 
-def correlate(records,old,claims,wireless,now_ts):
+def correlate(records,old,claims,wireless,now_ts,scopes=None):
     by_mac=defaultdict(set)
     wifi=set()
+    wifi_ips=defaultdict(set)
     for c in wireless.get('controllers',[]):
-        if c.get('retained') or not 0<=now_ts-epoch(c.get('seenAt'))<=1200:
+        scope=(scopes or {}).get(c.get('id')) or c.get('scope')
+        if not scope or c.get('retained') or not 0<=now_ts-epoch(c.get('seenAt'))<=1200:
             continue
         for s in c.get('stations',[]):
-            if s.get('associated') is True and not s.get('retained'):
-                wifi.add(s.get('mac'))
+            if (s.get('associated') is True and not s.get('retained') and s.get('mac')
+                    and 0<=now_ts-epoch(s.get('seenAt'))<=1200):
+                hw=s['mac'].lower()
+                wifi.add((scope,hw))
+                if s.get('ip') and s.get('vlan') and s['ip']!='0.0.0.0':
+                    wifi_ips[scope,s['vlan'],s['ip']].add(hw)
     for rec in records:
         by_mac[rec['scope'],rec['mac']].add(rec['key'])
     by_ip=defaultdict(set)
@@ -136,13 +157,13 @@ def correlate(records,old,claims,wireless,now_ts):
     for c in claims:
         by_ip[c['scope'],c['vlan'],c['ip']].add(c['mac'])
         claimsets[c['scope'],c['vlan'],c['mac']].append(c)
-    prior={x['key']:x for x in old.get('records',[]) if not x.get('ambiguous')}
+    prior={x['key']:x for x in old.get('records',[]) if not x.get('ambiguous') and not x.get('aggregationUnknown')}
     for rec in records:
         scope,vid,hw=rec['scope'],rec['vlan'],rec['mac']
-        ambiguous=len(by_mac[scope,hw])>1 or hw in wifi
+        ambiguous=not scope or len(by_mac[scope,hw])>1 or (scope,hw) in wifi
         observed=claimsets[scope,vid,hw]
         for c in observed:
-            if len(by_ip[scope,vid,c['ip']])>1:
+            if len(by_ip[scope,vid,c['ip']])>1 or wifi_ips[scope,vid,c['ip']]-{hw}:
                 ambiguous=True
         if len({c['ip'] for c in observed})>1:
             ambiguous=True
@@ -150,7 +171,8 @@ def correlate(records,old,claims,wireless,now_ts):
         rec['ips']=sorted({c['ip'] for c in observed})
         rec['ambiguous']=ambiguous
         last=prior.get(rec['key'],{}).get('at')
-        rec['stable']=bool(not ambiguous and vid and last and MIN_SEPARATION<=epoch(rec['at'])-epoch(last)<=1200)
+        rec['stable']=bool(not ambiguous and not rec.get('aggregationUnknown') and vid and last
+                           and MIN_SEPARATION<=epoch(rec['at'])-epoch(last)<=1200)
         if rec['stable']:
             rec['previous']=last
     return records
@@ -173,6 +195,7 @@ def collect(cfg,root,topology,seconds=110):
         raise RuntimeError('no recent neighbor evidence')
     denied=exclusions(rel,topology)
     sources={s['id']:s for s in rel['sources']}
+    scopes={n['id']:n['scope'] for n in rel.get('nodes',[]) if n.get('scope')}
     credential=Path(cfg['credentialFile']).read_text().rstrip('\r\n')
     def available():
         return time.monotonic()<end and not baseline_locked(lock)
@@ -185,16 +208,23 @@ def collect(cfg,root,topology,seconds=110):
         d=devices.get(managed_id(target))
         if usable(d):
             try:
+                gateway=dict(target,scope=scopes.get(managed_id(target)) or target.get('scope'))
                 claims.extend(arp_claims(Reader(target['ip'],credential,timeout=1.2,
-                              deadline=min(end,time.monotonic()+6)),target,d))
+                              deadline=min(end,time.monotonic()+6)),gateway,d))
             except ReadError:
                 pass
-    def poll(target):
+    def read_target(target):
         ident=managed_id(target)
+        target=dict(target,scope=scopes.get(ident) or target.get('scope'))
         src=dict(id=ident,name=target['n'],status='partial',rows=0,at=None)
         d=devices.get(ident)
+        if not target['scope']:
+            return dict(src,reason='管理域未核实'),[]
         if not usable(d) or sources.get(ident,{}).get('lldp')!='complete':
             return dict(src,reason='缺少近期接口或邻居证据'),[]
+        lag=d.get('tables',{}).get('dot3adAggPortEntry',{})
+        src['aggregationStatus']=lag.get('quality',{}).get('dot3adAggPortAttachedAggID',
+                                                          lag.get('status','unavailable'))
         if not available():
             return dict(src,reason='让行或超时'),[]
         large=sources[ident].get('fdbCoverage',{}).get('vlanRows',0)>512
@@ -206,29 +236,38 @@ def collect(cfg,root,topology,seconds=110):
         at=now()
         src.update(rows=count,at=at,reason=reason,status='complete' if not reason else 'partial')
         return src,[dict(x,at=at) for x in results]
+    def poll(target):
+        started=time.monotonic()
+        src,rows=read_target(target)
+        src['elapsedMs']=round((time.monotonic()-started)*1000)
+        return src,rows
     access.sort(key=lambda d: -sources.get(managed_id(d),{}).get('fdbCoverage',{}).get('vlanRows',0))
     with ThreadPoolExecutor(max_workers=4) as pool:
         results=list(pool.map(poll,access))
     summaries=[s for s,_ in results]
     rows=[v for _,records in results for v in records]
-    records=correlate(rows,read(root/'access.json',{}),claims,read(out.parents[1]/'wireless.json',{}),int(time.time()))
+    records=correlate(rows,read(root/'access.json',{}),claims,read(out.parents[1]/'wireless.json',{}),int(time.time()),scopes)
     return dict(generatedAt=now(),expected=len(access),complete=sum(s['status']=='complete' for s in summaries),
                 stable=sum(x['stable'] for x in records),ambiguous=sum(x['ambiguous'] for x in records),
                 single=sum(not x['stable'] and not x['ambiguous'] for x in records),sources=summaries,records=records)
 
 
 def main():
+    import quality
     os.umask(0o077)
+    started=time.monotonic()
     root=HERE/'metrics-state'
     with (HERE/'collection.lock').open('rb') as lock:
         try:
             fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:
+            quality.skipped(root,'access','其他采集正在运行')
             print('access deferred for another poll')
             return
         try:
             report=collect(read(HERE/'site.json'),root,read(HERE.parent/'topology/current.json'))
         except RuntimeError as exc:
+            quality.skipped(root,'access','基础巡检窗口让行' if str(exc)=='baseline window' else '邻居证据缺失或过期')
             print('access deferred',str(exc))
             return
         publish(root/'access.json',report,0o600)
@@ -236,6 +275,7 @@ def main():
             samples=[(p['mac'],epoch(p['at']),'learned',p['scope'],p['name'],p['port'],'',p['vlan'])
                      for p in report['records'] if p['stable']]
             save(db,samples,int(time.time()))
+        quality.access_run(root,report,time.monotonic()-started)
         print(json.dumps({k:v for k,v in report.items() if k not in ('records','sources')}))
 
 

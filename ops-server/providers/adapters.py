@@ -288,13 +288,17 @@ def librenms(api, seed, gateways):
             mac = valid_mac(x.get("mac_address"))
             a = address(x.get("ipv4_address"))
             if mac and a:
+                # A successful discovery dates the device, not each ARP entry.
+                source = next((f for f in ("last_seen", "last_seen_at", "updated_at")
+                               if timestamp(x.get(f))), None)
                 arp.append(
                     dict(
                         mac=mac,
                         ip=a,
                         vlan=vid(m[1]) if m else None,
                         context=label(x.get("context_name")),
-                        at=seen,
+                        at=timestamp(x.get(source)) if source else None,
+                        timeSource=source,
                     )
                 )
     return dict(

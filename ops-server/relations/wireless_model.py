@@ -9,6 +9,12 @@ def mac(value):
     return ':'.join(s[i:i+2] for i in range(0, 12, 2)).lower() if len(s) == 12 else None
 
 
+def bind_ap(mapping, key, ap_id):
+    # A BSSID or decoded AP identifier seen on two APs is not a usable binding.
+    if key:
+        mapping[key] = ap_id if mapping.get(key, ap_id) == ap_id else None
+
+
 def identity(index):
     parts = [int(x) for x in str(index).split('.') if x]
     if len(parts) == 6 and all(0 <= v < 256 for v in parts):
@@ -55,7 +61,8 @@ def normalize_wireless(device, previous=None):
             radios[key] = dict(id=key, apId=prefix, apName=aps.get(prefix, {}).get('name') or v.get('wlanAPRadioAPName'), channel=v.get('wlanAPRadioChannel'), powerDbm=v.get('wlanAPRadioTransmitPower10x') / 10 if isinstance(v.get('wlanAPRadioTransmitPower10x'), (int,float)) else None, utilization=v.get('wlanAPRadioUtilization'), clients=v.get('wlanAPRadioNumAssociatedClients'), controller=device['name'])
         bssid_map = {}
         for row in rows('wlsxWlanAPBssidEntry'):
-            v = val(row); key=row['index']; bssid=mac(v.get('wlanAPBSSID')) or identity('.'.join(key.split('.')[-6:])); bssid_map[bssid] = '.'.join(key.split('.')[:6])
+            v = val(row); key=row['index']; bssid=mac(v.get('wlanAPBSSID')) or identity('.'.join(key.split('.')[-6:]))
+            bind_ap(bssid_map,bssid,'.'.join(key.split('.')[:6]))
         for row in rows('wlsxWlanAPRadioStatsEntry'):
             if row['index'] in radios:
                 v=val(row);radios[row['index']].update(rxBytes=v.get('wlanAPRadioRxBytes'),txBytes=v.get('wlanAPRadioTxBytes'),errors=v.get('wlanAPRadioTxErrorPkts'),drops=v.get('wlanAPRadioTxDroppedPkts'),associationRequests=v.get('wlanApRadioAssocReqCount'),associationSuccess=v.get('wlanApRadioAssocReqSuccCount'))
@@ -94,7 +101,9 @@ def normalize_wireless(device, previous=None):
                 v=val(row);radio=radios[row['index']]
                 for field,symbol in [('rxBytes','hh3cDot11RxFrameBytes'),('txBytes','hh3cDot11TxFrameBytes'),('retries','hh3cDot11RetryCnt'),('errors','hh3cDot11RxFcsErrCnt'),('snr','hh3cDot11RadioRxAverSnr')]:
                     if symbol in v:radio[field]=v[symbol]
-        ap_ids={identity(k):k for k in aps}
+        ap_ids={}
+        for k in aps:
+            bind_ap(ap_ids,identity(k),k)
         relation={r['index']:val(r) for r in rows('hh3cDot11StationAPRelationEntry')}
         for row in rows('hh3cDot11StationAssociateEntry'):
             v=val(row);key=row['index'];rel=relation.get(key,{});ap_id=ap_ids.get(rel.get('hh3cDot11CurrAPID'))

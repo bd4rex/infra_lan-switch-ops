@@ -34,11 +34,14 @@ def normalize(d, previous):
     port_groups={group for group,_ in indexes.values()}
     for k in sorted(main.keys() | ext.keys() | port_groups):
         v=main.get(k,{})
-        budget=number(ext.get(k,{}).get('hpicfPseAvailablePower')) or number(v.get('pethMainPsePower'))
+        reported=number(ext.get(k,{}).get('hpicfPseAvailablePower'))
+        nominal=number(v.get('pethMainPsePower')) or None
+        budget=reported if reported is not None else nominal
         load=number(v.get('pethMainPseConsumptionPower'))
         allocated=number(ext.get(k,{}).get('hpicfPseUsedPower'))
         threshold=number(v.get('pethMainPseUsageThreshold'),100) or None
-        groups[k]=dict(id=k,capacity=budget,watts=load,allocated=allocated,threshold=threshold,
+        groups[k]=dict(id=k,capacity=budget,reportedCapacity=reported,nominalCapacity=nominal,
+                       watts=load,allocated=allocated,threshold=threshold,
                        state=v.get('pethMainPseOperStatus'))
     ports=[]
     previous=previous or {}

@@ -125,7 +125,7 @@ def run(cached=False, refresh_keys=None, campaign=None, finalize=False):
         native = load(OUT / "other-devices.json")
         native_state = load(DASH / "relations/state/observations.json")
         devices, records, lookup, linked, counts = aggregate(
-            seeds, cache, native, native_state, local_key()
+            seeds, cache, native, native_state, local_key(), as_of=at
         )
         history(records)
         packed = json.dumps(

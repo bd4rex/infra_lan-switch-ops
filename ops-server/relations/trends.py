@@ -118,9 +118,14 @@ def record(db, samples, now=None):
     db.execute('DELETE FROM rolled_days WHERE day<?',(oldest,))
 
 
-def query(db, kind, device, port, hours, hourly, now=None):
+def query(db, kind, device, port, hours, hourly, now=None, *, earliest=None, gaps=None):
+    """Both endpoints are inclusive. Historical API calls pass today's retention floor."""
     now = int(time.time() if now is None else now)
-    start = max(now-hours*HOUR, months_ago(now) if hourly else now-90*DAY)
+    if earliest is None:
+        earliest = months_ago(now) if hourly else now-90*DAY
+    start = max(now-hours*HOUR, earliest)
+    if start > now:
+        return []
     if not db.execute("SELECT 1 FROM sqlite_master WHERE name='signals'").fetchone():
         return []
     found = db.execute('SELECT id FROM signals WHERE kind=? AND device=? AND port=?',(kind,device,port)).fetchone()
@@ -129,28 +134,41 @@ def query(db, kind, device, port, hours, hourly, now=None):
     sid = found[0]
     rows = []
     window = block_size(kind)
+    def detail(low, high):
+        for (blob,) in db.execute('SELECT payload FROM detail_blocks WHERE id=? AND start BETWEEN ? AND ? ORDER BY start',
+                                  (sid,low//window*window,high//window*window)):
+            yield from (r for r in unpack(blob) if low<=r[0]<=high)
+
     raw_start = start
     if hourly:
-        for at, blob in db.execute('SELECT start,payload FROM hour_blocks WHERE id=? AND start BETWEEN ? AND ? ORDER BY start',
-                                   (sid,start//DAY*DAY,now//DAY*DAY)):
-            # A historical end may cut a finalized hour in half. Rebuild that
-            # part from detail when available, never count a later sample.
-            complete_until = min(at+DAY,(now+1)//HOUR*HOUR)
-            rows.extend(r for r in unpack(blob) if r[0]<complete_until)
-            raw_start = max(raw_start,complete_until)
-    raw = []
-    if raw_start<=now:
-        for (blob,) in db.execute('SELECT payload FROM detail_blocks WHERE id=? AND start BETWEEN ? AND ? ORDER BY start',
-                                  (sid,raw_start//window*window,now//window*window)):
-            raw.extend(r for r in unpack(blob) if raw_start<=r[0]<=now)
+        for day, blob in db.execute('SELECT start,payload FROM hour_blocks WHERE id=? AND start BETWEEN ? AND ? ORDER BY start',
+                                    (sid,start//DAY*DAY,now//DAY*DAY)):
+            for bucket in unpack(blob):
+                at, total = bucket[:2]
+                low, high = max(start,at), min(now,at+HOUR-1)
+                if high < low:
+                    continue
+                if high-low == HOUR-1:
+                    rows.append(bucket)
+                    continue
+                # Whole-hour totals cannot be prorated. Rebuild the clipped
+                # boundary from detail or report its absence after expiry.
+                samples = list(detail(at,at+HOUR-1))
+                if len(samples) != total:
+                    if gaps is not None:
+                        gaps.append(dict(start=low,end=high,reason='partial-hour-detail-unavailable'))
+                    continue
+                rows.extend(aggregate(kind,(r for r in samples if low<=r[0]<=high)))
+            raw_start = day+DAY
+    raw = list(detail(raw_start,now)) if raw_start<=now else []
     if not hourly:
         return [dict(zip(('at',*FIELDS[kind]),r)) for r in raw]
     rows.extend(aggregate(kind,raw))
     points = []
     for at,total,*metrics in rows:
-        if not start<=at<=now:
-            continue
-        item = dict(at=at, samples=total)
+        item = dict(at=max(start,at), samples=total)
+        if at<start or at+HOUR-1>now:
+            item['partialHour']=True
         for name, vals in zip(FIELDS[kind],metrics):
             item[name] = vals[0] if vals else None
             item[name+'Count'] = vals[1] if vals else 0

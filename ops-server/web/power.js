@@ -18,6 +18,17 @@
   const watts = (v, precision = 2) =>
     Number.isFinite(v) ? v.toFixed(precision) + " W" : "—";
   const pct = (v) => (Number.isFinite(v) ? v.toFixed(1) + "%" : "—");
+  function budgetNote(g) {
+    if (!g.live) return "上次观测";
+    if (g.state === 3) return "电源故障";
+    if (g.conflict) return "上报可用功率为零，与已分配或实测功率矛盾，请核实";
+    if (g.state === 2) return "电源关闭";
+    if (g.zero) return "上报可用功率为零，请核实";
+    if (g.full) return "余量耗尽";
+    if (g.high) return "到达预警线";
+    if (g.nominalOnly) return "可用功率缺测，仅按额定值显示占用";
+    return g.state === 1 ? "供电中" : "电源状态未知";
+  }
   const params = new URL(location.href).searchParams;
   let groups = [],
     visible = [],
@@ -110,7 +121,7 @@
       filtered
         .map(
           (g) =>
-            `<button class="switch ${g === group ? "chosen" : ""}" aria-pressed="${group === g}" data-id="${esc(gid(g))}"><span><b>${esc(label(g))}</b><span class="${g.attention ? "bad-status" : ""}">${!g.live ? "已过期" : g.state === 2 ? "未启用" : g.state === 3 ? "电源故障" : pct(g.ratio)}</span></span>${meter(g)}<span><small>${watts(g.watts, 0)} / ${watts(g.capacity, 0)}</small><small>${g.live ? g.active + " 口供电" : "上次观测"}${g.alerts ? '<b class="bad-status"> · ' + g.alerts + " 待查</b>" : ""}</small></span></button>`,
+            `<button class="switch ${g === group ? "chosen" : ""}" aria-pressed="${group === g}" data-id="${esc(gid(g))}"><span><b>${esc(label(g))}</b><span class="${g.attention ? "bad-status" : ""}">${!g.live ? "已过期" : g.state === 2 ? "未启用" : g.state === 3 ? "电源故障" : g.conflict ? "功率矛盾" : g.zero ? "零功率" : pct(g.ratio)}</span></span>${meter(g)}<span><small>${watts(g.watts, 0)} / ${watts(g.capacity, 0)}</small><small>${g.live ? g.active + " 口供电" : "上次观测"}${g.alerts ? '<b class="bad-status"> · ' + g.alerts + " 待查</b>" : ""}</small></span></button>`,
         )
         .join("") || '<p class="small">没有预算预警或电源故障</p>';
     $("title").textContent = group
@@ -121,7 +132,7 @@
     if (group) {
       const g = group;
       $("budget").innerHTML =
-        `<div class="row"><div class="values"><span>实测<b>${watts(g.watts, 0)}</b></span><span>额定<b>${watts(g.capacity, 0)}</b></span><span>${g.allocated != null ? "分配后余量" : "实测余量"}<b>${watts(g.available, 0)}</b></span><span>占用<b>${pct(g.ratio)}</b></span></div><button class="item" id="budgetHistory">整机功率曲线 →</button></div>${meter(g)}<div class="row"><span class="note">${esc(g.device.model)} · ${esc(g.device.address)} · ${g.threshold ? "设备预警线 " + g.threshold + "%" : "参考预警线 80%"}${g.allocated != null ? " · 已分配 " + watts(g.allocated, 0) : ""}</span><span class="${!g.live || g.attention ? "bad-status" : "note"}">${!g.live ? "上次观测" : g.full ? "余量耗尽" : g.high ? "到达预警线" : { 1: "供电中", 2: "电源关闭", 3: "电源故障" }[g.state] || "电源状态未知"} · ${esc(date(g.device.power.at).slice(11))}</span></div>`;
+        `<div class="row"><div class="values"><span>实测<b>${watts(g.watts, 0)}</b></span><span>${g.nominalOnly ? "额定" : "上报可用"}<b>${watts(g.capacity, 0)}</b></span><span>${g.allocated != null ? "分配后余量" : "实测余量"}<b>${watts(g.available, 0)}</b></span><span>占用<b>${pct(g.ratio)}</b></span></div><button class="item" id="budgetHistory">整机功率曲线 →</button></div>${meter(g)}<div class="row"><span class="note">${esc(g.device.model)} · ${esc(g.device.address)} · ${g.threshold ? "设备预警线 " + g.threshold + "%" : "参考预警线 80%"}${g.allocated != null ? " · 已分配 " + watts(g.allocated, 0) : ""}</span><span class="${!g.live || g.attention ? "bad-status" : "note"}">${budgetNote(g)} · ${esc(date(g.device.power.at).slice(11))}</span></div>`;
       $("budgetHistory").onclick = () => inspect(g, null);
     } else {
       $("budget").innerHTML =
@@ -177,13 +188,14 @@
       visible
         .map(({ g, p }, i) => {
           const ap = p.peer;
+          const state = PowerModel.apStatus(ap);
           const tag =
-            ap?.online === true
-              ? "在线 · " + (ap.clients ?? "—") + " 终端"
-              : ap?.online === false
-                ? "AP 离线"
+            state === "在线" || state === "运行"
+              ? state + " · " + (ap.clients ?? "—") + " 终端"
+              : state
+                ? "AP " + state
                 : ap
-                  ? "邻居记录"
+                  ? ap.verified ? "AP 状态待核" : "邻居线索"
                   : "";
           const link =
             p.link === 1
@@ -240,8 +252,10 @@
           ],
         ]
       : [
-          ["实测 / 额定", watts(g.watts) + " / " + watts(g.capacity)],
+          ["实测 / 额定", watts(g.watts) + " / " + watts(g.nominalCapacity)],
+          ["设备上报可用功率", watts(g.reportedCapacity)],
           ["已分配 / 余量", watts(g.allocated) + " / " + watts(g.available)],
+          ["预算状态", budgetNote(g)],
         ];
     $("info").innerHTML =
       `<dl class="meta-grid">${fields.map(([k, v]) => "<div><dt>" + esc(k) + "</dt><dd>" + esc(v) + "</dd></div>").join("")}</dl>${p?.peer?.name ? '<a href="other-devices.html?q=' + encodeURIComponent(p.peer.name) + '">查看邻居和终端位置 →</a>' : ""}<h3>功率变化</h3><div class="periods"><button data-h="24">24小时</button><button data-h="168">7天</button><button data-h="2160">90天</button><button data-h="9600">13个月</button></div><div class="plot"><canvas id="powerPlot" aria-label="供电功率曲线"></canvas></div><p class="small" id="status"></p><p id="intervals"></p><p class="small">功率按 10 分钟采样。端口峰值取自设备，统计起点可能早于所选时段。累计拒供等计数只用于对照，重启或回落时不计算增量。</p>`;
@@ -303,7 +317,7 @@
         [
           "api/power",
           "data/relations/other-devices.json",
-          "data/wireless.json",
+          "api/ap-health",
           "api/fast",
         ].map((path) => read(path)),
       );

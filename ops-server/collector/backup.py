@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import shutil
 import sqlite3
+import stat
 import tarfile
 import tempfile
 import time
@@ -18,6 +19,13 @@ ROOT = Path('/srv/ops-dashboard')
 KEEP = 14
 SNAPSHOT_ATTEMPTS = 3
 METRICS_STATE = Path('relations/metrics-state')
+COLLECTION_LOCK = Path('relations/collection.lock')
+# Only files are archived. These paths must exist before service sandboxing
+# takes effect, even when their only previous contents were transient locks.
+RUNTIME_DIRS = ('collector', 'relations', 'relations/state', METRICS_STATE,
+                'data', 'data/history', 'data/relations', 'topology',
+                'topology/history', 'backup', 'backup/sets')
+PRIVATE_FILES = ('relations/site/topology-edit.key','relations/site/.snmp-community')
 
 
 class SnapshotMismatch(ValueError):
@@ -91,6 +99,44 @@ def private_state(rel):
     return rel.parent==METRICS_STATE and rel.name.startswith(('positions.sqlite3','access.json','tmp'))
 
 
+def prepare_runtime(staged):
+    """Only called inside a newly extracted, verified private restore tree."""
+    for rel in RUNTIME_DIRS:
+        folder = staged/rel
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        folder.chmod(0o700)
+    for rel in PRIVATE_FILES:
+        (staged/rel).chmod(0o600)
+    lock = staged/COLLECTION_LOCK
+    lock.touch(mode=0o600, exist_ok=False)
+    lock.chmod(0o600)
+
+
+def check_runtime(root):
+    """Run as the service account against an isolated restore. No network I/O."""
+    def check(rel, mode):
+        path = root/rel
+        value = path.lstat()
+        directory = mode == 0o700
+        expected = stat.S_ISDIR if directory else stat.S_ISREG
+        if not expected(value.st_mode):
+            raise ValueError('unexpected runtime path type: '+str(rel))
+        if os.name == 'posix':
+            if value.st_uid != os.geteuid() or stat.S_IMODE(value.st_mode) != mode:
+                raise ValueError('restore owner or permissions differ: '+str(rel))
+        if not os.access(path, os.R_OK | os.W_OK | (os.X_OK if directory else 0)):
+            raise ValueError('runtime path inaccessible: '+str(rel))
+    for rel in RUNTIME_DIRS:
+        check(rel, 0o700)
+    for rel in (*PRIVATE_FILES, COLLECTION_LOCK):
+        check(rel, 0o600)
+    with (root/COLLECTION_LOCK).open('rb') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if os.fstat(lock.fileno()).st_size:
+            raise ValueError('restore lock must be empty')
+    return dict(runtime='ok', directories=len(RUNTIME_DIRS))
+
+
 def restore(archive, destination):
     if destination.exists():
         raise FileExistsError('restore destination must not exist')
@@ -113,9 +159,9 @@ def restore(archive, destination):
         # An older archive might have caught a live rollback journal. Check
         # its original digest first, then omit it from the restored set.
         removed = False
-        for p in (staged/METRICS_STATE).glob('*'):
+        for p in [staged/COLLECTION_LOCK, *(staged/METRICS_STATE).glob('*')]:
             rel = p.relative_to(staged)
-            if p.is_file() and private_state(rel):
+            if p.is_file() and (rel==COLLECTION_LOCK or private_state(rel)):
                 p.unlink()
                 manifest.pop(str(rel),None)
                 manifest.pop(rel.as_posix(),None)
@@ -123,6 +169,8 @@ def restore(archive, destination):
         if removed:
             (staged/'manifest.json').write_text(json.dumps(manifest,sort_keys=True))
         result=verify(staged)
+        prepare_runtime(staged)
+        check_runtime(staged)
         os.rename(staged,destination)
         return result
 
@@ -216,7 +264,14 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--restore',type=Path)
     parser.add_argument('--destination',type=Path)
+    parser.add_argument('--check-runtime',type=Path,metavar='RESTORED_ROOT',
+                        help='check a new isolated restore as the collection account, without polling')
     args=parser.parse_args()
+    if args.check_runtime:
+        if args.restore or args.destination:
+            parser.error('use --check-runtime separately from --restore')
+        print(json.dumps(check_runtime(args.check_runtime)))
+        raise SystemExit(0)
     if bool(args.restore)!=bool(args.destination):
         parser.error('use both --restore and --destination')
     print(json.dumps(restore(args.restore,args.destination) if args.restore else backup()))

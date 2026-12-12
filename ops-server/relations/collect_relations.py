@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import tempfile
 import time
+import quality
 
 from evidence import gateway_networks, endpoint, fdb, gateway_arp, lldp, managed_id, scoped_macs
 from snmp_read import Reader, ReadError
@@ -170,11 +171,13 @@ def run(config):
         try:
             window=schedule_window(datetime.now())
             if window<25 or baseline_locked(Path(cfg["baselineLock"])):
+                quality.skipped(state.parent/'metrics-state','relations','基线巡检占用窗口')
                 previous_attempt(out,"deferred","本轮为基础巡检让行",start);return
             limit=min(window,180,max(15,int(cfg.get("budgetSeconds",150))))
             model,cache=snapshot(cfg,start,time.monotonic()+limit,read(state/"observations.json",{}))
             publish(state/"observations.json",cache,0o600)
             publish(out,model,0o644)
+            quality.relation_run(state.parent/'metrics-state',model)
             print(json.dumps(dict(at=start,finished=model["finishedAt"],counts=model["counts"],coverage=model["coverage"]),ensure_ascii=False))
         except (OSError,ValueError,KeyError,TypeError,ReadError) as exc:
             previous_attempt(out,"failed","扩展来源或配置不可用（"+type(exc).__name__+"）",start)

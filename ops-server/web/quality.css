@@ -1,0 +1,448 @@
+#main {
+  container: quality / inline-size;
+}
+#main,
+#detail {
+  font-variant-numeric: tabular-nums;
+}
+#main .page-actions,
+.note,
+.tabs,
+.section-row,
+.filters,
+.source-row,
+#receipts,
+#linkTotals button {
+  font-size: 12px;
+}
+#main .page-actions select {
+  padding: 4px 8px;
+}
+.tabs,
+.tabs nav,
+.legend,
+.legend span,
+.section-row,
+.filters,
+#receipts,
+#detail header {
+  display: flex;
+  align-items: center;
+  gap: 5px 12px;
+  flex-wrap: wrap;
+}
+.tabs,
+.section-row,
+#receipts,
+#detail header {
+  justify-content: space-between;
+}
+.tabs {
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 10px;
+  color: var(--muted);
+}
+.tabs nav {
+  gap: 18px;
+}
+.tabs a {
+  padding: 5px 0 7px;
+  font-size: 14px;
+  text-decoration: none;
+  color: var(--muted);
+  border-bottom: 2px solid transparent;
+}
+.tabs a[aria-current] {
+  font-weight: 650;
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.section-row {
+  color: var(--muted);
+  margin: 8px 0 6px;
+}
+.section-row h2 {
+  margin: 0;
+  color: var(--text);
+}
+.legend {
+  font-size: 11px;
+}
+.legend span {
+  gap: 4px;
+}
+.legend span::before {
+  content: "";
+  width: 7px;
+  height: 9px;
+  border-radius: 2px;
+  background: var(--sample);
+}
+.legend .good,
+.strip .good {
+  --sample: color-mix(in srgb, var(--accent) 77%, var(--panel));
+}
+.legend .bad,
+.strip .bad {
+  --sample: var(--bad);
+}
+.legend .skip,
+.strip .skip {
+  --sample: var(--warn);
+}
+.legend .blank,
+.strip .blank {
+  --sample: var(--line);
+}
+.source-table,
+#list {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel);
+}
+.source-table {
+  overflow: hidden;
+}
+.source-row {
+  display: grid;
+  grid-template-columns:
+    minmax(98px, 1fr) minmax(110px, 1fr) minmax(123px, 1fr)
+    minmax(120px, 2fr) minmax(136px, 1fr) minmax(128px, 1fr);
+  gap: 5px 12px;
+  align-items: center;
+  line-height: 1.35;
+  padding: 5px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.source-row > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.captions {
+  background: var(--panel2);
+  color: var(--muted);
+  font-size: 11px;
+}
+#main small,
+#detail small {
+  display: block;
+  font-size: 11px;
+  margin-top: 2px;
+  color: var(--muted);
+  font-weight: 400;
+}
+#main .link-button {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+#main .link-button[aria-pressed="true"] {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  color: var(--accent);
+}
+.completion b {
+  font-size: 14px;
+}
+.attention {
+  color: var(--bad);
+}
+.quality-counts span {
+  display: none;
+}
+#main button.strip {
+  display: flex;
+  height: 22px;
+  align-items: stretch;
+  padding: 4px 0;
+  gap: 1px;
+  border: 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 14px;
+}
+.strip i {
+  flex: 1;
+  border-radius: 1px;
+  background: var(--sample);
+}
+.strip i:hover {
+  outline: 1px solid var(--text);
+}
+#receipts {
+  padding: 7px 12px;
+  background: var(--panel2);
+  color: var(--muted);
+}
+#receipts strong {
+  color: var(--text);
+  margin-right: 8px;
+}
+#receipts b {
+  color: var(--text);
+}
+.note {
+  margin: 6px 0;
+  color: var(--muted);
+  line-height: 1.6;
+}
+#linkTotals {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+#linkTotals button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  color: var(--muted);
+  border-color: var(--line);
+}
+#linkTotals b {
+  font-size: 17px;
+}
+#linkTotals button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 7%, var(--panel));
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.filters {
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.filters input {
+  flex: 1 1 200px;
+  max-width: 380px;
+}
+.filters > * {
+  min-width: 0;
+}
+#list {
+  max-height: max(330px, calc(100dvh - 235px));
+  scroll-margin-top: 58px;
+  scrollbar-width: thin;
+}
+#list table {
+  min-width: 0;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+#list td,
+#list th {
+  padding: 6px 9px;
+  overflow-wrap: anywhere;
+}
+#list th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+#list th:first-child {
+  width: 22%;
+}
+#collectionView:not([hidden]) ~ section #list th:nth-child(2) {
+  width: 10%;
+}
+#collectionView:not([hidden]) ~ section #list th:nth-child(3) {
+  width: 12%;
+}
+#collectionView:not([hidden]) ~ section #list th:nth-child(4) {
+  width: 15%;
+}
+#collectionView:not([hidden]) ~ section #list th:nth-child(5) {
+  width: 19%;
+}
+#list td.empty {
+  text-align: center;
+  padding: 28px 10px;
+}
+#detail {
+  width: min(540px, calc(100vw - 20px));
+  max-height: 86dvh;
+  padding: 14px;
+  border: 1px solid var(--line);
+  color: var(--text);
+  background: var(--panel);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+#detail::backdrop {
+  background: #14273f70;
+}
+#detail header {
+  position: sticky;
+  top: -14px;
+  margin: -14px -14px 0;
+  padding: 10px 14px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+#detail h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+#detail h3 {
+  margin-bottom: 6px;
+}
+#drill ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+#drill li {
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+  line-height: 1.6;
+  font-size: 12px;
+}
+@container quality (max-width:1040px) {
+  #linkTotals button {
+    flex-direction: column;
+    gap: 0;
+  }
+  .source-row {
+    gap: 5px 8px;
+    padding: 5px 8px;
+  }
+}
+@container quality (max-width:850px) {
+  .captions {
+    display: none;
+  }
+  #sources {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1px;
+    background: var(--line);
+  }
+  #sources .source-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border: 0;
+    background: var(--panel);
+    gap: 3px;
+    padding: 8px;
+  }
+  #sources .source-row:last-child:nth-child(odd) {
+    grid-column: 1/-1;
+  }
+  .completion,
+  .recent {
+    text-align: right;
+  }
+  .quality-counts,
+  #main button.strip {
+    grid-column: 1/-1;
+  }
+  .quality-counts span {
+    display: inline;
+    color: var(--muted);
+    margin-right: 6px;
+    font-size: 11px;
+  }
+  .received:before {
+    content: "读回 ";
+    color: var(--muted);
+  }
+  #receipts {
+    padding: 6px 8px;
+    border-top: 1px solid var(--line);
+  }
+  #linkTotals {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  #linkTotals button {
+    flex-direction: row;
+    justify-content: center;
+    gap: 6px;
+  }
+  .filters input {
+    max-width: none;
+  }
+  #list {
+    max-height: none;
+    background: transparent;
+    border: 0;
+    overflow: visible;
+  }
+  #list table,
+  #list tbody {
+    display: block;
+  }
+  #list thead {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+  #list tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    margin-bottom: 6px;
+    gap: 7px;
+    padding: 8px;
+    background: var(--panel);
+  }
+  #list td {
+    border: 0;
+    padding: 0;
+    min-width: 0;
+  }
+  #list td:not(:first-child)::before {
+    content: attr(data-label);
+    color: var(--muted);
+    display: block;
+    font-size: 11px;
+    margin-bottom: 2px;
+  }
+  #list .empty {
+    grid-column: 1/-1;
+  }
+  #linksView:not([hidden]) ~ section #list td:first-child {
+    grid-column: span 2;
+  }
+}
+@container quality (max-width:625px) {
+  .tabs {
+    padding-bottom: 6px;
+  }
+  .tabs,
+  .note,
+  .legend {
+    font-size: 11px;
+  }
+  #sources {
+    grid-template-columns: 1fr;
+  }
+  #linkTotals button {
+    font-size: 11px;
+    padding: 5px 2px;
+    flex-direction: column;
+    gap: 0;
+  }
+  .filters input {
+    flex-basis: 100%;
+  }
+  .filters select {
+    flex: 1 1 42%;
+  }
+  #list tr {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  #linksView:not([hidden]) ~ section #list td:first-child {
+    grid-column: auto;
+  }
+  #linksView:not([hidden]) ~ section #list td:last-child {
+    grid-column: 1/-1;
+  }
+  #list .link-button {
+    min-height: 0;
+    font-size: 13px;
+  }
+}

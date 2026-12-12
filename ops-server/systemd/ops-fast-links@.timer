@@ -1,7 +1,10 @@
 [Unit]
 Description=Read backbone counters twice a minute (%i)
 [Timer]
-OnCalendar=*-*-* *:*:24,54
+# Keep 120 polls per hour. Avoid the recurring :07:54 stall; use 40/25/25s across this boundary.
+OnCalendar=*-*-* *:00..06,09..59:24,54
+OnCalendar=*-*-* *:07:24
+OnCalendar=*-*-* *:08:04,29,54
 AccuracySec=1s
 Persistent=false
 Unit=ops-fast-links@%i.service

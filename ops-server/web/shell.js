@@ -14,6 +14,8 @@
     ["power", "PoE 供电", "power.html"],
     ["logical", "逻辑网络", "network.html#logical"],
     ["assets", "资产视图", "network.html#assets"],
+    ["quality", "采集质量", "quality.html#collection"],
+    ["links", "链路中断", "quality.html#links"],
     ["coverage", "采集覆盖", "network.html#coverage"],
   ];
   const extraLinks = [
@@ -40,6 +42,8 @@
     power: "M14 2 4 14h7l-1 8 10-13h-7z",
     logical: "M12 3 2 8l10 5 10-5z M2 12l10 5 10-5M2 16l10 5 10-5",
     assets: "M3 5h18v14H3zM3 10h18M9 10v9M15 10v9",
+    quality: "M2 4h20v14H2z M5 12h3l2-5 4 8 2-4h3 M9 21h6",
+    links: "M8 4H4v5h4z M20 15h-4v5h4z M6 9v6h4 M18 15V9h-4 M9 16l6-8",
     coverage: "M3 21h18M5 17v-6h3v6zM11 17V4h3v13zM17 17V8h3v9z",
     wireless: "M2 8q10-9 20 0 M5 12q7-6 14 0 M8.5 16q3.5-3 7 0M12 20h.01",
     events: "M2 12h5l3-8 4 16 3-8h5",
@@ -169,9 +173,13 @@
     let key =
       page === "dashboard"
         ? location.hash.slice(1) || "overview"
-        : page === "network"
-          ? location.hash.slice(1) || "logical"
-          : page;
+        : page === "quality"
+          ? location.hash === "#links"
+            ? "links"
+            : "quality"
+          : page === "network"
+            ? location.hash.slice(1) || "logical"
+            : page;
     if (
       ![...mainLinks, ...networkLinks, ...extraLinks].some((x) => x[0] === key)
     )
