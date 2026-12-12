@@ -165,6 +165,7 @@ def netdisco(api, seed, gateways):
         if not mac or not port or not truth(x.get("active")):
             continue
         ips = []
+        ip_times = {}
         for a in x.get("ips") or []:
             if (
                 not isinstance(a, dict)
@@ -179,6 +180,7 @@ def netdisco(api, seed, gateways):
                 seed.get("scope", "default").casefold(),
             ):
                 ips.append(ip)
+                ip_times[ip] = timestamp(a.get('time_last'))
         manufacturer = x.get("manufacturer")
         vendor = label(manufacturer.get("company")) if isinstance(manufacturer, dict) else ""
         meta = port_metadata.get(port, {})
@@ -191,7 +193,7 @@ def netdisco(api, seed, gateways):
                 port=port,
                 at=timestamp(x.get("time_last")),
                 first=timestamp(x.get("time_first")),
-                ips=sorted(set(ips)),
+                ips=sorted(set(ips)), ipTimes=ip_times,
                 vendor=vendor,
                 attachment="wireless" if wireless else "ethernet",
                 accessPoint=label(meta.get("name")) if wireless else None,
@@ -286,13 +288,17 @@ def librenms(api, seed, gateways):
             mac = valid_mac(x.get("mac_address"))
             a = address(x.get("ipv4_address"))
             if mac and a:
+                # A successful discovery dates the device, not each ARP entry.
+                source = next((f for f in ("last_seen", "last_seen_at", "updated_at")
+                               if timestamp(x.get(f))), None)
                 arp.append(
                     dict(
                         mac=mac,
                         ip=a,
                         vlan=vid(m[1]) if m else None,
                         context=label(x.get("context_name")),
-                        at=seen,
+                        at=timestamp(x.get(source)) if source else None,
+                        timeSource=source,
                     )
                 )
     return dict(

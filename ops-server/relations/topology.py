@@ -16,6 +16,8 @@ def stamp_section(old, new, when, row_key=None):
     at=new.get("readAt") or when
     record=dict(old or {})
     record.update(status=status,attemptAt=when,reason=new.get("reason",""))
+    if row_key and row_key[0]=="rows":
+        record["coverage"]=new.get("coverage",{})
     if row_key is None:
         if status=="complete":
             record.update(new,observedAt=at)
@@ -77,6 +79,8 @@ def compose(infra, leaves, state, when, conflict, gateways, importance=None):
                 sources.append(dict(id=i,name=n["name"],lldp=source.get("status","unavailable"),
                                     fdb=saved.get("fdb",{}).get("status","unavailable"),
                                     fdbReason=saved.get("fdb",{}).get("reason",""),
+                                    fdbCoverage=saved.get("fdb",{}).get("coverage",{}),
+                                    fdbAt=saved.get("fdb",{}).get("observedAt"),
                                     observedAt=source.get("observedAt")))
     observations=[];transits=set();port_peers=defaultdict(set)
     for target in infra:

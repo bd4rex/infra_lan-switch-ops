@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>PoE 供电 · 校园网络</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="shell.css" />
+    <link rel="stylesheet" href="compact.css" />
+    <link rel="stylesheet" href="network.css" />
+    <link rel="stylesheet" href="power.css?v=20261212-16" />
+    <script defer src="ops-model.js"></script>
+    <script defer src="shell.js"></script>
+    <script defer src="vendor/chart.umd.js"></script>
+    <script defer src="charts.js"></script>
+    <script defer src="power-model.js"></script>
+    <script defer src="power.js?v=20261212-16"></script>
+  </head>
+  <body data-page="power">
+    <main id="main">
+      <header class="page-heading">
+        <div>
+          <h1>PoE 供电</h1>
+          <p>查看端口功率、交换机余量和受电设备状态</p>
+        </div>
+        <div class="page-actions">
+          <a href="ap-health.html">AP 接入监测 →</a>
+          <span class="small"
+            ><span id="time"></span><span id="capacity"></span></span
+          ><button id="refresh">刷新</button>
+        </div>
+      </header>
+      <div class="status warn" id="missingTarget" role="alert" hidden>
+        指定交换机或端口未找到，可能缺测或标识已变化。下方仅列出可用记录，请重新选择。
+      </div>
+      <div id="notice" class="status warn" role="alert" hidden></div>
+      <section id="stats" class="metrics" aria-label="全网供电概况"></section>
+      <div id="work">
+        <section class="panel" id="switches">
+          <div class="row">
+            <b>供电交换机</b
+            ><button id="all" class="quiet-button">全部端口</button>
+          </div>
+          <select id="selectGroup" aria-label="选择供电交换机"></select>
+          <div id="groups" aria-label="交换机与功率占用"></div>
+        </section>
+        <section class="panel catalog">
+          <div class="row">
+            <h2 id="title">交换机</h2>
+            <span id="count" class="small"></span>
+          </div>
+          <div id="budget"></div>
+          <div class="catalog-controls">
+            <label
+              ><input
+                aria-label="全网搜索交换机、端口或 AP"
+                id="q"
+                type="search"
+                placeholder="全网查交换机、端口或 AP"
+            /></label>
+            <select aria-label="供电状态" id="scope">
+              <option value="all">全部状态</option>
+              <option value="on">正在供电</option>
+              <option value="budget">预算或电源预警</option>
+              <option value="issue">需要排查</option>
+              <option value="denied">拒供或过载</option>
+              <option value="off">等待或禁用</option>
+              <option value="baseline">增量待比较</option>
+              <option value="unknown">缺测</option>
+            </select>
+            <button id="reset">重置</button>
+          </div>
+          <div class="table-wrap" id="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>交换机 / 端口</th>
+                  <th>供电状态</th>
+                  <th><button class="item" id="order">实测功率 ↕</button></th>
+                  <th>邻居 / AP</th>
+                  <th>数据链路</th>
+                  <th>等级 / 优先级</th>
+                  <th>拒供 / 过载 / 短路 Δ</th>
+                </tr>
+              </thead>
+              <tbody id="ports"></tbody>
+            </table>
+          </div>
+          <div class="source-foot">
+            <span id="counts"></span>点击端口看曲线。Δ
+            为相邻有效采样的新增次数。等待接入通常表示空口，低功率本身不能说明供电不足。
+          </div>
+        </section>
+      </div>
+    </main>
+    <dialog id="inspector" class="device-dialog" aria-labelledby="itemTitle">
+      <header class="drawer-head">
+        <div>
+          <h2 id="itemTitle"></h2>
+          <p class="small" id="itemTag"></p>
+        </div>
+        <button id="close">关闭</button>
+      </header>
+      <div id="info"></div>
+    </dialog>
+  </body>
+</html>

@@ -20,6 +20,27 @@ def current_metrics():
     )
 
 
+def export_batch(campaign, keys, final):
+    args=["python3","-B",str(ROOT/"bin/export_evidence.py"),"--campaign",campaign]
+    if final:
+        args.append("--finalize")
+    args.extend(["--refresh",*keys] if keys else ["--cached"])
+    for attempt in range(3):
+        try:
+            res=subprocess.run(args,capture_output=True,text=True,timeout=420)
+            if res.returncode==0:
+                if final:
+                    from campaign_receipt import sealed
+                    folder=STATE/"campaigns"/campaign
+                    sealed(folder,load(folder/"progress.json"))
+                return
+        except subprocess.TimeoutExpired:
+            pass
+        if attempt<2:
+            time.sleep(5*(attempt+1))
+    raise RuntimeError("observer export failed after 3 attempts; campaign remains unarchived")
+
+
 def run(campaign):
     folder = STATE / "campaigns" / campaign
     progress_path = folder / "progress.json"
@@ -53,31 +74,11 @@ def run(campaign):
             or progress["state"] == "complete"
         ):
             keys = sorted(complete - last)
-            if keys:
-                res = subprocess.run(
-                    [
-                        "python3",
-                        "-B",
-                        str(ROOT / "bin/export_evidence.py"),
-                        "--refresh",
-                        *keys,
-                    ],
-                    capture_output=True,
-                    text=True,
-                    timeout=420,
-                )
-                print("exported group", len(keys), "status", res.returncode, flush=True)
-                if res.returncode == 0:
-                    last = complete
-                    last_export = time.monotonic()
-                else:
-                    print(
-                        "export failure class",
-                        res.stderr.splitlines()[-1].split(":")[0]
-                        if res.stderr
-                        else "unknown",
-                        flush=True,
-                    )
+            final = progress["state"]=="complete"
+            if keys or final:
+                export_batch(campaign, keys, final)
+                last=complete
+                last_export=time.monotonic()
         if progress["state"] == "complete":
             return
         time.sleep(30)

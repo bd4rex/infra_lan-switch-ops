@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>采集质量 · 校园网络</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="shell.css" />
+    <link rel="stylesheet" href="compact.css" />
+    <link rel="stylesheet" href="quality.css" />
+    <script defer src="ops-model.js"></script>
+    <script defer src="shell.js"></script>
+    <script defer src="quality.js"></script>
+  </head>
+  <body data-page="quality">
+    <main id="main">
+      <header class="page-heading">
+        <h1>采集质量</h1>
+        <div class="page-actions">
+          <select id="hours" aria-label="统计时段">
+            <option value="2">近 2 小时</option>
+            <option value="24" selected>近 24 小时</option>
+            <option value="168">近 7 天</option>
+          </select>
+          <button id="refresh">刷新</button>
+        </div>
+      </header>
+      <div class="tabs">
+        <nav aria-label="监测内容">
+          <a href="#collection">采集回执</a>
+          <a href="#links">链路中断</a>
+        </nav>
+        <span id="window" aria-live="polite">正在读取回执…</span>
+      </div>
+      <div class="status warn" id="notice" role="alert" hidden></div>
+      <div id="contents" hidden>
+        <section id="collectionView" aria-label="各来源采集质量">
+          <div class="section-row">
+            <h2>各来源读取情况</h2>
+            <div class="legend" aria-label="分时图例">
+              <span class="good">完整</span
+              ><span class="bad">未完整或缺轮</span>
+              <span class="skip">让行</span><span class="blank">无记录</span>
+            </div>
+          </div>
+          <div class="source-table">
+            <div class="source-row captions" aria-hidden="true">
+              <span>来源 / 周期</span><span>完整轮次率</span>
+              <span>未完整 / 让行 / 缺轮</span><span>分时回执　早 → 晚</span>
+              <span>最近读回 / 预期</span><span>最近回执 / 用时</span>
+            </div>
+            <div id="sources"></div>
+            <div id="receipts"></div>
+          </div>
+          <p class="note">
+            完整轮次率包含让行和估算缺轮，建档前不计入。旧日志仅能复原整轮结果。点来源筛选设备，点色条查看分时回执。
+          </p>
+        </section>
+        <section id="linksView" aria-label="链路状态变化" hidden>
+          <div id="linkTotals" role="group" aria-label="按链路变化筛选"></div>
+          <p class="note">
+            仅列出时段内有变化的端口。观察到至少 2
+            次从连接转为断开，计为反复中断。当前状态单列，恢复后仍显示中断记录。旧记录没有管理状态，仅供核对。
+          </p>
+        </section>
+        <section aria-labelledby="listTitle">
+          <div class="section-row">
+            <h2 id="listTitle"></h2>
+            <span id="count" role="status"></span>
+          </div>
+          <div class="filters">
+            <input
+              type="search"
+              id="query"
+              aria-label="搜索设备、原因、端口或邻居"
+            />
+            <select id="source" aria-label="采集来源"></select>
+            <select id="scope" aria-label="筛选条件"></select>
+            <select id="order" aria-label="排序方式"></select>
+            <button id="reset">重置</button>
+          </div>
+          <div id="list" class="table-wrap">
+            <table>
+              <thead id="cols"></thead>
+              <tbody id="rows"></tbody>
+            </table>
+          </div>
+          <div class="pager">
+            <button id="prev">上一页</button>
+            <span id="pages"></span>
+            <button id="next">下一页</button>
+          </div>
+          <p id="foot" class="note"></p>
+        </section>
+      </div>
+    </main>
+    <dialog id="detail" aria-labelledby="title">
+      <header>
+        <h2 id="title"></h2>
+        <button id="close">关闭</button>
+      </header>
+      <p id="asOf" class="note"></p>
+      <div id="drill"></div>
+    </dialog>
+  </body>
+</html>

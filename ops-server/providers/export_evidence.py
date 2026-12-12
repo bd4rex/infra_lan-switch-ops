@@ -13,6 +13,7 @@ from datetime import datetime
 
 from adapters import EvidenceError, LocalAPI, librenms, netdisco
 from merge_evidence import PLATFORMS, aggregate
+from endpoint_search import build_index
 from sample import DASH, SITE, STATE, load, now, save
 
 OUT = DASH / "data/relations"
@@ -58,13 +59,13 @@ def history(records):
         con.close()
 
 
-def run(cached=False, refresh_keys=None):
+def run(cached=False, refresh_keys=None, campaign=None, finalize=False):
     STATE.mkdir(parents=True, mode=0o700, exist_ok=True)
     with (STATE / "export.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            return
+            raise SystemExit(75)
         seeds = load(SITE / "targets.json")
         current = {r["ip"] for r in load(DASH / "collector/targets.json")}
         if not seeds or any(s["ip"] not in current for s in seeds):
@@ -124,7 +125,7 @@ def run(cached=False, refresh_keys=None):
         native = load(OUT / "other-devices.json")
         native_state = load(DASH / "relations/state/observations.json")
         devices, records, lookup, linked, counts = aggregate(
-            seeds, cache, native, native_state, local_key()
+            seeds, cache, native, native_state, local_key(), as_of=at
         )
         history(records)
         packed = json.dumps(
@@ -150,8 +151,21 @@ def run(cached=False, refresh_keys=None):
             "schedule": "本轮扩展至登记全网；既有巡检优先，常规轮转按单独清单",
             "campaign": load(OUT / "provider-batch.json", {}),
         }
+        if campaign:
+            from campaign_receipt import verify_window, freeze
+            folder=STATE/"campaigns"/campaign
+            progress=load(folder/"progress.json")
+            if progress["id"]!=campaign:
+                raise ValueError("campaign ID mismatch")
+            verify_window(progress,summary,refresh_keys)
+            if finalize:
+                freeze(folder,progress,summary,dict(schema=1,records=records),lookup)
         save(STATE / "normalized.json", cache)
-        save(STATE / "candidate-map.json", dict(generatedAt=at, items=lookup))
+        save(STATE / "candidate-map.json", dict(generatedAt=at, items=lookup,detailPath=summary['detailPath']))
+        # Use the existing site opt-in. Readers also check the generation and signature.
+        if (OUT / "endpoint-search.json").is_file():
+            index=build_index(lookup,at)
+            save(OUT/"endpoint-search.json",dict(index,detailPath=summary['detailPath']),0o644)
         save(OUT / "provider-evidence.json", summary, 0o644)
         # The summary references a completed immutable file. Retain recent versions for readers mid-request.
         protected = set(load(STATE / "protected-snapshots.json", []))
@@ -187,9 +201,17 @@ if __name__ == "__main__":
     parser.add_argument(
         "--latest", action="store_true", help="只刷新最近常规轮转的一台来源"
     )
+    parser.add_argument("--campaign")
+    parser.add_argument("--finalize",action="store_true")
     args = parser.parse_args()
+    if (args.finalize and not args.campaign) or (args.campaign and not args.campaign.replace("-","").isalnum()):
+        parser.error("invalid campaign")
     keys = set(args.refresh) if args.refresh is not None else None
     if args.latest:
-        key = load(STATE / "last-cycle.json", {}).get("seed")
-        keys = {key} if key else set()
-    run(args.cached, keys)
+        cycle=load(STATE / "last-cycle.json", {})
+        key=cycle.get("seed")
+        if not key or not cycle.get("at") or not 0<=(datetime.now().astimezone()-datetime.fromisoformat(cycle["at"])).total_seconds()<90:
+            print("No fresh sample from this window; retained previous export")
+            raise SystemExit(0)
+        keys={key}
+    run(args.cached, keys, args.campaign, args.finalize)

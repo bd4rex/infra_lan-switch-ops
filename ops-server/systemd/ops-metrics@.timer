@@ -1,0 +1,9 @@
+[Unit]
+Description=Staggered detailed campus metrics (%i)
+[Timer]
+OnCalendar=*-*-* *:01,11,21,31,41,51:30
+AccuracySec=1s
+Persistent=false
+Unit=ops-metrics@%i.service
+[Install]
+WantedBy=timers.target

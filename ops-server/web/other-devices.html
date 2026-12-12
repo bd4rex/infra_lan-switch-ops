@@ -1,23 +1,140 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>其他设备与连接关系 · 内网运维平台</title><link rel="icon" href="data:,"><link rel="stylesheet" href="relations.css"><script src="relations.js" defer></script></head>
-<body><header><div class="head"><a href="dashboard.html">← 基础巡检</a><a href="provider-evidence.html">开源来源对照 →</a></div></header>
-<main>
-<section class="intro"><div><h1>其他设备<span>与连接关系</span></h1><p>查看设备连向哪一层、在哪个端口被看见，以及这个判断来自哪张表。</p></div><button type="button" id="refresh">刷新结果</button></section>
-<p class="status" id="status" role="status">正在读取扩展发现结果…</p>
-<section class="stats" aria-label="最近完成的观测窗口" id="stats"></section>
-<div class="workspace">
-<section class="panel directory"><h2>设备目录</h2><label for="search">搜索设备、地址或端口</label><input id="search" type="search" placeholder="输入名称、地址或端口" autocomplete="off">
-<div class="filters"><label>来源<select id="category"><option value="other">登记外设与邻居</option><option>登记外设</option><option>邻居发现</option><option>基础设备</option><option value="all">全部对象</option></select></label><label>管理重要性<select id="importance"><option value="">全部</option><option>关键</option><option>重要</option><option>一般</option><option>待登记</option></select></label></div>
-<label class="check"><input id="history" type="checkbox" checked>同时显示最近一次留存的关系</label>
-<div id="list" class="list"></div><div class="pager"><button id="previous" aria-label="上一页">‹</button><span id="pages"></span><button id="next" aria-label="下一页">›</button></div></section>
-<section class="panel detail" aria-live="polite"><div class="eyeline" id="objectSource">设备详情</div><h2 id="objectName">选择设备</h2><p id="objectMeta"></p>
-<div id="notice"></div><p id="platformEvidence" class="small" aria-live="polite"></p><h3>上层路径</h3><div id="paths"></div>
-<h3>端口与对端</h3><div class="scroller"><table><thead><tr><th>关系方向</th><th>本设备端口</th><th>另一端设备 / 端口</th><th>发现方法与结论</th><th>观测时间</th></tr></thead><tbody id="connections"></tbody></table></div><p id="edgePages" class="small"></p></section>
-</div>
-<details class="panel"><summary>采集范围与各来源覆盖</summary><p id="coverage"></p><div class="scroller"><table><thead><tr><th>已登记来源</th><th>LLDP 邻居表</th><th>外设 MAC 定向查询</th><th>最近有效邻居观测</th></tr></thead><tbody id="sourceRows"></tbody></table></div></details>
-<details class="panel"><summary>探测方法和优先级</summary>
-<dl><dt>发现由谁发起</dt><dd>服务器、虚拟机或授权探针可发起管理查询；交换机、路由器和部分 AP 则会主动发送链路层通告。网关和无线控制器还可以提供各自的地址或关联记录。表中列出每条关系实际采用的证据源。</dd><dt>LLDP 邻居通告</dt><dd>读取已登记设备自己的 LLDP-MIB。单端通告显示观察端与对端端口，双方同轮且端口标识互相吻合时显示“双端互证”。层级方向依据已登记角色；同层与未知层单列。</dd>
-<dt>外设身份与 MAC 转发表</dt><dd>登记外设的系统组应答说明它回应过 SNMP。IF-MIB 自身接口地址、网关 ARP 可提供地址关联。交换机动态转发表提供学习方向，桥端口经 IF-MIB 映射到接口。接入口候选仍需邻居或现场布线证据才能确认直连。</dd>
-<dt>基础优先，发现让行</dt><dd>基础巡检与扩展发现分别调度。扩展默认每半小时错峰运行，P3 例行；身份冲突、候选不唯一等需要调查时可开 P2。设备的重要性由业务台账单独登记。已证实的关键业务影响按基础值班规则升级 P1 或 P0。</dd></dl></details>
-</main></body></html>
+<html lang="zh-CN" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>终端定位 · 校园网络</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="shell.css" />
+    <link rel="stylesheet" href="locator.css" />
+    <script src="ops-model.js" defer></script>
+    <script src="shell.js" defer></script>
+    <script src="topology-data.js" defer></script>
+    <script src="access-model.js" defer></script>
+    <script src="locator.js" defer></script>
+    <link rel="stylesheet" href="compact.css" />
+  </head>
+  <body data-page="locate">
+    <main id="main">
+      <div class="page-heading">
+        <div>
+          <div class="eyebrow">FIND A DEVICE</div>
+          <h1>终端定位</h1>
+          <p>找设备、看位置，再核对端口和证据。</p>
+        </div>
+        <div class="page-actions">
+          <button id="trace">接入历史</button
+          ><button id="refresh">刷新数据</button>
+        </div>
+      </div>
+      <form id="searchForm" class="search-hero">
+        <label for="search">名称、IP、MAC，或者已登记的位置</label>
+        <div>
+          <input
+            id="search"
+            type="search"
+            placeholder="输入打印机名称、IP、MAC、教室或交换机端口"
+            autocomplete="off"
+          /><button type="submit" class="primary">查找</button>
+        </div>
+        <p>MAC 支持冒号、短横线和连续写法；位置只检索台账已有字段。</p>
+      </form>
+      <div id="status" class="small" role="status">正在读取设备与连接记录…</div>
+      <div class="locator-filters">
+        <label
+          >记录类型<select id="category">
+            <option value="all">全部来源</option>
+            <option value="registered">登记设备</option>
+            <option value="wireless">无线终端与 AP</option>
+            <option value="wired">交换机地址记录</option>
+            <option value="neighbor">发现的邻居</option>
+          </select></label
+        ><label class="check"
+          ><input
+            id="historical"
+            type="checkbox"
+            checked
+          />包含上次留存的记录</label
+        ><button id="clearSearch" class="quiet-button">重置</button
+        ><span id="resultCount" role="status"></span>
+      </div>
+      <div class="locator-layout">
+        <section class="locator-results panel" aria-label="匹配记录">
+          <div class="section-heading">
+            <h2 id="resultTitle">设备目录</h2>
+            <span class="small">点击查看位置</span>
+          </div>
+          <div id="results"></div>
+          <div class="pager">
+            <button id="prev" aria-label="上一页">上一页</button
+            ><span id="pages"></span
+            ><button id="next" aria-label="下一页">下一页</button>
+          </div>
+        </section>
+        <section class="locator-detail panel" id="detail" aria-live="polite">
+          <div class="empty">
+            <strong>先找到设备</strong>输入设备线索，查看基础信息与连接位置。
+          </div>
+        </section>
+      </div>
+      <details class="panel">
+        <summary>如何理解定位结果</summary>
+        <dl>
+          <dt>无线关联</dt>
+          <dd>
+            控制器关联表中的 AP、SSID 和
+            VLAN；保留原采样时刻，过期记录只说明上次关联。
+          </dd>
+          <dt>双方端口互证</dt>
+          <dd>LLDP 两端端口互相吻合的链路证据。</dd>
+          <dt>接入口候选</dt>
+          <dd>已采集范围内的候选。仍需布线或邻居证据核实物理直连。</dd>
+          <dt>转发方向</dt>
+          <dd>
+            交换机在此端口学到地址；上联、聚合口和共享口不能直接视作终端接入口。
+          </dd>
+          <dt>没有找到</dt>
+          <dd>
+            不等于设备不存在。设备可能未登记、当前未关联，或不在现有观察设备的覆盖范围。
+          </dd>
+        </dl>
+      </details>
+    </main>
+    <dialog id="traceDialog" class="device-dialog" aria-labelledby="traceTitle">
+      <header class="drawer-head">
+        <h2 id="traceTitle">接入历史</h2>
+        <button id="traceClose">关闭</button>
+      </header>
+      <p class="small">
+        按完整 MAC
+        查询。无线来自关联表，有线区分两源核对和连续两轮同口的单源方向。时间范围表示观测区间，无法证明连续在线。
+      </p>
+      <form id="traceForm" autocomplete="off">
+        <label
+          >终端 MAC<input
+            id="traceMac"
+            placeholder="完整 MAC 地址"
+            required
+            maxlength="32"
+        /></label>
+        <label
+          >时间范围<select id="traceRange">
+            <option value="events">90 天位置变化</option>
+            <option value="detail">7 天采样明细</option>
+          </select></label
+        >
+        <label
+          >维护密钥<input
+            id="traceKey"
+            type="password"
+            autocomplete="off"
+            required
+            maxlength="256"
+        /></label>
+        <button class="primary" type="submit">查询历史</button>
+      </form>
+      <p id="traceStatus" role="status" class="small"></p>
+      <div id="traceList"></div>
+    </dialog>
+  </body>
+</html>

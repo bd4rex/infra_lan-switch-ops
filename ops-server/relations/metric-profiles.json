@@ -1,0 +1,1952 @@
+{
+  "schema": 1,
+  "source": "LibreNMS installed MIBs, resolved with Net-SNMP; never issue SET",
+  "groups": [
+    {
+      "key": "wlsxWlanAPEntry",
+      "label": "wlsxWlanAPEntry",
+      "module": "WLSX-WLAN-MIB",
+      "profile": "aruba-ac",
+      "scalar": false,
+      "fields": {
+        "wlanAPIpAddress": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.5.2.1.4.1.2",
+          "label": "wlanAPIpAddress",
+          "syntax": "IpAddress",
+          "unit": "",
+          "enums": {},
+          "description": "IP Address of the Access Point"
+        },
+        "wlanAPName": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.5.2.1.4.1.3",
+          "label": "wlanAPName",
+          "syntax": "DisplayString",
+          "unit": "",
+          "enums": {},
+          "description": "Host name of the Access Point."
+        },
+        "wlanAPGroupName": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.5.2.1.4.1.4",
+          "label": "wlanAPGroupName",
+          "syntax": "DisplayString",
+          "unit": "",
+          "enums": {},
+          "description": "Group Name of the Access Point."
+        },
+        "wlanAPModelName": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.5.2.1.4.1.13",
+          "label": "wlanAPModelName",
+          "syntax": "DisplayString",
+          "unit": "",
+          "enums": {},
+          "description": "Model name of the Access Point."
+        },
+        "wlanAPSerialNumber": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.5.2.1.4.1.6",
+          "label": "wlanAPSerialNumber",
+          "syntax": "DisplayString(SIZE(0..32))",
+          "unit": "",
+          "enums": {},
+          "description": "Serial Number of the Access Point."
+        },
+        "wlanAPUpTime": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.5.2.1.4.1.12",
+          "label": "wlanAPUpTime",
+          "syntax": "TimeTicks",
+          "unit": "seconds",
+          "enums": {},
+          "description": "Time (in hundredths of seconds) since the last time the Access Point bootstrapped with the controller."
+        },
+        "wlanAPStatus": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.5.2.1.4.1.19",
+          "label": "wlanAPStatus",
+          "syntax": "ArubaAPStatus",
+          "unit": "",
+          "enums": {
+            "1": "up",
+            "2": "down"
+          },
+          "description": "AP Status."
+        },
+        "wlanAPSwVersion": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.5.2.1.4.1.34",
+          "label": "wlanAPSwVersion",
+          "syntax": "DisplayString  (SIZE(1..64))",
+          "unit": "",
+          "enums": {},
+          "description": "Software version of the AP."
+        },
+        "wlanAPSysLocation": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.5.2.1.4.1.32",
+          "label": "wlanAPSysLocation",
+          "syntax": "DisplayString",
+          "unit": "",
+          "enums": {},
+          "description": "AP sysLocation"
+        },
+        "wlanAPSwitchIpAddress": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.5.2.1.4.1.39",
+          "label": "wlanAPSwitchIpAddress",
+          "syntax": "IpAddress",
+          "unit": "",
+          "enums": {},
+          "description": "Access points' Serving Controller's IP Address."
+        }
+      }
+    },
+    {
+      "key": "wlsxWlanRadioEntry",
+      "label": "wlsxWlanRadioEntry",
+      "module": "WLSX-WLAN-MIB",
+      "profile": "aruba-ac",
+      "scalar": false,
+      "fields": {
+        "wlanAPRadioChannel": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.5.2.1.5.1.3",
+          "label": "wlanAPRadioChannel",
+          "syntax": "Integer32",
+          "unit": "",
+          "enums": {},
+          "description": "The channel the radio is currently operating on."
+        },
+        "wlanAPRadioTransmitPower10x": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.5.2.1.5.1.17",
+          "label": "wlanAPRadioTransmitPower10x",
+          "syntax": "Integer32",
+          "unit": "",
+          "enums": {},
+          "description": "The current power level of the radio. (Transmitted as txpwr*10)"
+        },
+        "wlanAPRadioUtilization": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.5.2.1.5.1.6",
+          "label": "wlanAPRadioUtilization",
+          "syntax": "Integer32",
+          "unit": "",
+          "enums": {},
+          "description": "The Utilization of the radio as a percentage of the total capacity."
+        },
+        "wlanAPRadioNumAssociatedClients": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.5.2.1.5.1.7",
+          "label": "wlanAPRadioNumAssociatedClients",
+          "syntax": "Integer32",
+          "unit": "",
+          "enums": {},
+          "description": "The number of Clients associated to this radio."
+        },
+        "wlanAPRadioAPName": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.5.2.1.5.1.16",
+          "label": "wlanAPRadioAPName",
+          "syntax": "DisplayString",
+          "unit": "",
+          "enums": {},
+          "description": "Name of the AP the radio belongs to"
+        }
+      }
+    },
+    {
+      "key": "wlsxWlanAPBssidEntry",
+      "label": "wlsxWlanAPBssidEntry",
+      "module": "WLSX-WLAN-MIB",
+      "profile": "aruba-ac",
+      "scalar": false,
+      "fields": {
+        "wlanAPESSID": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.5.2.1.7.1.2",
+          "label": "wlanAPESSID",
+          "syntax": "DisplayString(SIZE(0..64))",
+          "unit": "",
+          "enums": {},
+          "description": "ESSID this BSSID is advertising."
+        },
+        "wlanAPBssidNumAssociatedStations": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.5.2.1.7.1.12",
+          "label": "wlanAPBssidNumAssociatedStations",
+          "syntax": "Unsigned32",
+          "unit": "",
+          "enums": {},
+          "description": "Indicates the number of stations associated to this BSSID."
+        }
+      }
+    },
+    {
+      "key": "wlsxWlanStationEntry",
+      "label": "wlsxWlanStationEntry",
+      "module": "WLSX-WLAN-MIB",
+      "profile": "aruba-ac",
+      "scalar": false,
+      "fields": {
+        "wlanStaApBssid": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.5.2.2.1.1.2",
+          "label": "wlanStaApBssid",
+          "syntax": "MacAddress",
+          "unit": "",
+          "enums": {},
+          "description": "The Access point to which this station last associated to."
+        },
+        "wlanStaIsAssociated": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.5.2.2.1.1.5",
+          "label": "wlanStaIsAssociated",
+          "syntax": "TruthValue",
+          "unit": "",
+          "enums": {},
+          "description": "Indicates whether the station is associated."
+        },
+        "wlanStaChannel": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.5.2.2.1.1.6",
+          "label": "wlanStaChannel",
+          "syntax": "INTEGER(1..165)",
+          "unit": "",
+          "enums": {},
+          "description": "Channel on which the station is associated."
+        },
+        "wlanStaVlanId": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.5.2.2.1.1.7",
+          "label": "wlanStaVlanId",
+          "syntax": "ArubaVlanValidRange",
+          "unit": "",
+          "enums": {},
+          "description": "VLAN in which the station is present."
+        },
+        "wlanStaTransmitRate": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.5.2.2.1.1.10",
+          "label": "wlanStaTransmitRate",
+          "syntax": "Unsigned32",
+          "unit": "",
+          "enums": {},
+          "description": "Transmit rate with which the Station is associated with this system."
+        },
+        "wlanStaAccessPointESSID": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.5.2.2.1.1.12",
+          "label": "wlanStaAccessPointESSID",
+          "syntax": "DisplayString(SIZE(0..64))",
+          "unit": "",
+          "enums": {},
+          "description": "ESSID of the Access point"
+        },
+        "wlanStaRSSI": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.5.2.2.1.1.14",
+          "label": "wlanStaRSSI",
+          "syntax": "Integer32",
+          "unit": "",
+          "enums": {},
+          "description": "Signal to Noise ratio for the station."
+        },
+        "wlanStaUpTime": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.5.2.2.1.1.15",
+          "label": "wlanStaUpTime",
+          "syntax": "TimeTicks",
+          "unit": "seconds",
+          "enums": {},
+          "description": "Time since the station associated to the current BSSID."
+        }
+      }
+    },
+    {
+      "key": "wlsxWlanAPRadioStatsEntry",
+      "label": "wlsxWlanAPRadioStatsEntry",
+      "module": "WLSX-WLAN-MIB",
+      "profile": "aruba-ac",
+      "scalar": false,
+      "fields": {
+        "wlanAPRadioRxBytes": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.5.3.1.9.1.2",
+          "label": "wlanAPRadioRxBytes",
+          "syntax": "Counter64",
+          "unit": "",
+          "enums": {},
+          "description": "This attribute indicates the total correct bytes received from the AP radio wireless side."
+        },
+        "wlanAPRadioTxBytes": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.5.3.1.9.1.4",
+          "label": "wlanAPRadioTxBytes",
+          "syntax": "Counter64",
+          "unit": "",
+          "enums": {},
+          "description": "This attribute indicates the total bytes transmitted from the AP radio wireless side."
+        },
+        "wlanAPRadioTxDroppedPkts": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.5.3.1.9.1.5",
+          "label": "wlanAPRadioTxDroppedPkts",
+          "syntax": "Counter32",
+          "unit": "",
+          "enums": {},
+          "description": "This attribute indicates the dropped packets transmitted from the AP radio wireless side."
+        },
+        "wlanAPRadioTxErrorPkts": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.5.3.1.9.1.6",
+          "label": "wlanAPRadioTxErrorPkts",
+          "syntax": "Counter32",
+          "unit": "",
+          "enums": {},
+          "description": "This attribute indicates the error packets transmitted from the AP radio wireless side."
+        },
+        "wlanApRadioAssocReqCount": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.5.3.1.9.1.9",
+          "label": "wlanApRadioAssocReqCount",
+          "syntax": "Counter32",
+          "unit": "",
+          "enums": {},
+          "description": "This attribute indicates the times of associate request on this radio."
+        },
+        "wlanApRadioAssocReqSuccCount": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.5.3.1.9.1.10",
+          "label": "wlanApRadioAssocReqSuccCount",
+          "syntax": "Counter32",
+          "unit": "",
+          "enums": {},
+          "description": "This attribute indicates the times of successful associate request on this radio."
+        }
+      }
+    },
+    {
+      "key": "wlsxWlanStationStatsEntry",
+      "label": "wlsxWlanStationStatsEntry",
+      "module": "WLSX-WLAN-MIB",
+      "profile": "aruba-ac",
+      "scalar": false,
+      "fields": {
+        "wlanStaTxBytes64": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.5.3.2.1.1.25",
+          "label": "wlanStaTxBytes64",
+          "syntax": "Counter64",
+          "unit": "",
+          "enums": {},
+          "description": "The number of bytes transmitted by this station, 64-bit value"
+        },
+        "wlanStaRxBytes64": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.5.3.2.1.1.26",
+          "label": "wlanStaRxBytes64",
+          "syntax": "Counter64",
+          "unit": "",
+          "enums": {},
+          "description": "The number of bytes received by this station, 64-bit value"
+        },
+        "wlanStaFrameRetryRate": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.5.3.2.1.1.16",
+          "label": "wlanStaFrameRetryRate",
+          "syntax": "Integer32",
+          "unit": "",
+          "enums": {},
+          "description": "The number of retry packets as a percentage of the total packets transmitted and received by this station."
+        }
+      }
+    },
+    {
+      "key": "wlsxUserEntry",
+      "label": "wlsxUserEntry",
+      "module": "WLSX-USER-MIB",
+      "profile": "aruba-ac",
+      "scalar": false,
+      "fields": {
+        "nUserApBSSID": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.4.1.2.1.11",
+          "label": "nUserApBSSID",
+          "syntax": "MacAddress",
+          "unit": "",
+          "enums": {},
+          "description": "BSSID of the access point, which the user used to connect to the controller."
+        }
+      }
+    },
+    {
+      "key": "WLSX-SYSTEMEXT-MIB",
+      "label": "Aruba 控制器健康",
+      "module": "WLSX-SYSTEMEXT-MIB",
+      "profile": "aruba-ac",
+      "scalar": true,
+      "fields": {
+        "wlsxSysExtModelName": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.2.1.3.0",
+          "label": "型号",
+          "syntax": "DisplayString (SIZE(1..32))",
+          "unit": "",
+          "enums": {},
+          "description": "Model Name of the controller."
+        },
+        "wlsxSysExtInternalTemparature": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.2.1.10.0",
+          "label": "机内温度",
+          "syntax": "DisplayString(SIZE(0..64))",
+          "unit": "",
+          "enums": {},
+          "description": "Internal temperature in the controller."
+        },
+        "wlsxSysExtHwVersion": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.2.1.27.0",
+          "label": "硬件版本",
+          "syntax": "DisplayString (SIZE(1..64))",
+          "unit": "",
+          "enums": {},
+          "description": "Hardware version of the switch."
+        },
+        "wlsxSysExtSwVersion": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.2.1.28.0",
+          "label": "软件版本",
+          "syntax": "DisplayString (SIZE(1..64))",
+          "unit": "",
+          "enums": {},
+          "description": "Software version of the switch."
+        },
+        "wlsxSysExtSerialNumber": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.2.1.29.0",
+          "label": "序列号",
+          "syntax": "DisplayString (SIZE(1..64))",
+          "unit": "",
+          "enums": {},
+          "description": "The serial number of the switch."
+        },
+        "wlsxSysExtCpuUsedPercent": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.2.1.30.0",
+          "label": "CPU 使用率",
+          "syntax": "Gauge32",
+          "unit": "%",
+          "enums": {},
+          "description": "The CPU used percent of the switch"
+        },
+        "wlsxSysExtMemoryUsedPercent": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.2.1.31.0",
+          "label": "内存使用率",
+          "syntax": "Gauge32",
+          "unit": "%",
+          "enums": {},
+          "description": "The memory used percent of the switch"
+        }
+      }
+    },
+    {
+      "key": "wlsxSysExtProcessorEntry",
+      "label": "Aruba 控制器健康",
+      "module": "WLSX-SYSTEMEXT-MIB",
+      "profile": "aruba-ac",
+      "scalar": false,
+      "fields": {
+        "sysExtProcessorLoad": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.2.1.13.1.3",
+          "label": "CPU 负载",
+          "syntax": "Integer32 (0..100)",
+          "unit": "%",
+          "enums": {},
+          "description": "The average, over the last minute, of the percentage of time that this processor was not idle."
+        },
+        "sysExtProcessorDescr": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.2.1.13.1.2",
+          "label": "处理器",
+          "syntax": "DisplayString(SIZE(0..64))",
+          "unit": "",
+          "enums": {},
+          "description": "Description of the processor."
+        }
+      }
+    },
+    {
+      "key": "wlsxSysExtMemoryEntry",
+      "label": "Aruba 控制器健康",
+      "module": "WLSX-SYSTEMEXT-MIB",
+      "profile": "aruba-ac",
+      "scalar": false,
+      "fields": {
+        "sysExtMemorySize": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.2.1.15.1.2",
+          "label": "内存总量",
+          "syntax": "Integer32",
+          "unit": "",
+          "enums": {},
+          "description": "Total memory in KB."
+        },
+        "sysExtMemoryUsed": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.2.1.15.1.3",
+          "label": "已用内存",
+          "syntax": "Integer32",
+          "unit": "",
+          "enums": {},
+          "description": "Used memory in KB."
+        },
+        "sysExtMemoryFree": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.2.1.15.1.4",
+          "label": "空闲内存",
+          "syntax": "Integer32",
+          "unit": "",
+          "enums": {},
+          "description": "Free memory in KB."
+        }
+      }
+    },
+    {
+      "key": "wlsxSysExtFanEntry",
+      "label": "Aruba 控制器健康",
+      "module": "WLSX-SYSTEMEXT-MIB",
+      "profile": "aruba-ac",
+      "scalar": false,
+      "fields": {
+        "sysExtFanStatus": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.2.1.17.1.2",
+          "label": "风扇状态",
+          "syntax": "ArubaActiveState",
+          "unit": "",
+          "enums": {
+            "1": "active",
+            "2": "inactive"
+          },
+          "description": "Status of the Fan."
+        }
+      }
+    },
+    {
+      "key": "wlsxSysExtPowerSupplyEntry",
+      "label": "Aruba 控制器健康",
+      "module": "WLSX-SYSTEMEXT-MIB",
+      "profile": "aruba-ac",
+      "scalar": false,
+      "fields": {
+        "sysExtPowerSupplyStatus": {
+          "oid": "1.3.6.1.4.1.14823.2.2.1.2.1.18.1.2",
+          "label": "电源状态",
+          "syntax": "ArubaActiveState",
+          "unit": "",
+          "enums": {
+            "1": "active",
+            "2": "inactive"
+          },
+          "description": "Status of the power supply."
+        }
+      }
+    },
+    {
+      "key": "hh3cDot11APObjectStatusEntry",
+      "label": "hh3cDot11APObjectStatusEntry",
+      "module": "HH3C-DOT11-APMT-MIB",
+      "profile": "h3c-ac",
+      "scalar": false,
+      "fields": {
+        "hh3cDot11APIPAddress": {
+          "oid": "1.3.6.1.4.1.25506.2.75.2.1.1.1.2",
+          "label": "hh3cDot11APIPAddress",
+          "syntax": "IpAddress",
+          "unit": "",
+          "enums": {},
+          "description": "Represents the IP address of an AP."
+        },
+        "hh3cDot11APMacAddress": {
+          "oid": "1.3.6.1.4.1.25506.2.75.2.1.1.1.3",
+          "label": "hh3cDot11APMacAddress",
+          "syntax": "MacAddress",
+          "unit": "",
+          "enums": {},
+          "description": "Represents the MAC address of an AP."
+        },
+        "hh3cDot11APOperationStatus": {
+          "oid": "1.3.6.1.4.1.25506.2.75.2.1.1.1.4",
+          "label": "hh3cDot11APOperationStatus",
+          "syntax": "INTEGER",
+          "unit": "",
+          "enums": {
+            "1": "join",
+            "2": "joinConfirm",
+            "3": "download",
+            "4": "config",
+            "5": "run"
+          },
+          "description": "Represents operational status of AP. The following values are supported: join - AP is joining to AC. joinConfirm - AC confirm whether permit AP to join. download - AP is downloading software from AC. config - AP and AC exchange configuration before AP - provide WLAN service. run - The WLAN service is ready."
+        },
+        "hh3cDot11APTemplateNameOfAP": {
+          "oid": "1.3.6.1.4.1.25506.2.75.2.1.1.1.5",
+          "label": "hh3cDot11APTemplateNameOfAP",
+          "syntax": "OCTET STRING",
+          "unit": "",
+          "enums": {},
+          "description": "Represents the name of current AP template configured for AP."
+        },
+        "hh3cDot11APCpuUsage": {
+          "oid": "1.3.6.1.4.1.25506.2.75.2.1.1.1.7",
+          "label": "hh3cDot11APCpuUsage",
+          "syntax": "Integer32(0..100)",
+          "unit": "onepercent",
+          "enums": {},
+          "description": "Represents the current CPU usage for AP."
+        }
+      }
+    },
+    {
+      "key": "hh3cDot11APObjectEntry",
+      "label": "hh3cDot11APObjectEntry",
+      "module": "HH3C-DOT11-APMT-MIB",
+      "profile": "h3c-ac",
+      "scalar": false,
+      "fields": {
+        "hh3cDot11CurrAPIPAddress": {
+          "oid": "1.3.6.1.4.1.25506.2.75.2.1.2.1.2",
+          "label": "hh3cDot11CurrAPIPAddress",
+          "syntax": "IpAddress",
+          "unit": "",
+          "enums": {},
+          "description": "Represents the IP address of an AP."
+        },
+        "hh3cDot11CurrAPStationAssocCount": {
+          "oid": "1.3.6.1.4.1.25506.2.75.2.1.2.1.7",
+          "label": "hh3cDot11CurrAPStationAssocCount",
+          "syntax": "Integer32",
+          "unit": "",
+          "enums": {},
+          "description": "Represents the total number of stations which are associating to AP."
+        },
+        "hh3cDot11CurrAPName": {
+          "oid": "1.3.6.1.4.1.25506.2.75.2.1.2.1.8",
+          "label": "hh3cDot11CurrAPName",
+          "syntax": "OCTET STRING",
+          "unit": "",
+          "enums": {},
+          "description": "Represents the name of AP."
+        },
+        "hh3cDot11CurrAPModelName": {
+          "oid": "1.3.6.1.4.1.25506.2.75.2.1.2.1.9",
+          "label": "hh3cDot11CurrAPModelName",
+          "syntax": "OCTET STRING",
+          "unit": "",
+          "enums": {},
+          "description": "Represents index of WTP model,with it to get AP model information."
+        },
+        "hh3cDot11CurrAPSoftwareVersion": {
+          "oid": "1.3.6.1.4.1.25506.2.75.2.1.2.1.11",
+          "label": "hh3cDot11CurrAPSoftwareVersion",
+          "syntax": "OCTET STRING",
+          "unit": "",
+          "enums": {},
+          "description": "Represents the software version of AP."
+        }
+      }
+    },
+    {
+      "key": "hh3cDot11APRadioEntry",
+      "label": "hh3cDot11APRadioEntry",
+      "module": "HH3C-DOT11-APMT-MIB",
+      "profile": "h3c-ac",
+      "scalar": false,
+      "fields": {
+        "hh3cDot11AdminStatus": {
+          "oid": "1.3.6.1.4.1.25506.2.75.2.1.3.1.3",
+          "label": "hh3cDot11AdminStatus",
+          "syntax": "TruthValue",
+          "unit": "",
+          "enums": {},
+          "description": "Represents the administrator status of radio."
+        },
+        "hh3cDot11OperStatus": {
+          "oid": "1.3.6.1.4.1.25506.2.75.2.1.3.1.4",
+          "label": "hh3cDot11OperStatus",
+          "syntax": "TruthValue",
+          "unit": "",
+          "enums": {},
+          "description": "Represents the operational status of radio."
+        },
+        "hh3cDot11Channel": {
+          "oid": "1.3.6.1.4.1.25506.2.75.2.1.3.1.5",
+          "label": "hh3cDot11Channel",
+          "syntax": "Hh3cDot11ChannelScopeType",
+          "unit": "",
+          "enums": {},
+          "description": "Represents the current channel allocation for radio."
+        },
+        "hh3cDot11TxPowerLevel2": {
+          "oid": "1.3.6.1.4.1.25506.2.75.2.1.3.1.12",
+          "label": "hh3cDot11TxPowerLevel2",
+          "syntax": "Integer32(1..8)",
+          "unit": "",
+          "enums": {},
+          "description": "The TxPowerLevel N currently being used to transmit data."
+        },
+        "hh3cDot11ResourceUseRatio": {
+          "oid": "1.3.6.1.4.1.25506.2.75.2.1.3.1.10",
+          "label": "hh3cDot11ResourceUseRatio",
+          "syntax": "Integer32",
+          "unit": "onepercent",
+          "enums": {},
+          "description": "Represents the ratio of radio resource usage."
+        },
+        "hh3cDot11AirPrimChnlBusy": {
+          "oid": "1.3.6.1.4.1.25506.2.75.2.1.3.1.26",
+          "label": "hh3cDot11AirPrimChnlBusy",
+          "syntax": "Integer32(0..100 | 255)",
+          "unit": "",
+          "enums": {},
+          "description": "Represents air interface utilization on the primary channel. The value 255 represents an invalid value."
+        },
+        "hh3cDot11AirPrimChnlTxBusy": {
+          "oid": "1.3.6.1.4.1.25506.2.75.2.1.3.1.27",
+          "label": "hh3cDot11AirPrimChnlTxBusy",
+          "syntax": "Integer32(0..100 | 255)",
+          "unit": "",
+          "enums": {},
+          "description": "Represents air interface utilization for signal sending on the primary channel. The value 255 represents an invalid value."
+        },
+        "hh3cDot11AirPrimChnlRxBusy": {
+          "oid": "1.3.6.1.4.1.25506.2.75.2.1.3.1.28",
+          "label": "hh3cDot11AirPrimChnlRxBusy",
+          "syntax": "Integer32(0..100 | 255)",
+          "unit": "",
+          "enums": {},
+          "description": "Represents air interface utilization for signal receiving on the primary channel. The value 255 represents an invalid value."
+        }
+      }
+    },
+    {
+      "key": "hh3cDot11APSysInfoByAPIDEntry",
+      "label": "hh3cDot11APSysInfoByAPIDEntry",
+      "module": "HH3C-DOT11-APMT-MIB",
+      "profile": "h3c-ac",
+      "scalar": false,
+      "fields": {
+        "hh3cDot11APSysUpTime2": {
+          "oid": "1.3.6.1.4.1.25506.2.75.2.1.10.1.1",
+          "label": "hh3cDot11APSysUpTime2",
+          "syntax": "TimeTicks",
+          "unit": "seconds",
+          "enums": {},
+          "description": "Represents how long AP has been powered on."
+        },
+        "hh3cDot11APTemperature2": {
+          "oid": "1.3.6.1.4.1.25506.2.75.2.1.10.1.10",
+          "label": "hh3cDot11APTemperature2",
+          "syntax": "Integer32",
+          "unit": "",
+          "enums": {},
+          "description": "Represents the device temperature information for AP."
+        },
+        "hh3cDot11APCPURTUsage2": {
+          "oid": "1.3.6.1.4.1.25506.2.75.2.1.10.1.2",
+          "label": "hh3cDot11APCPURTUsage2",
+          "syntax": "Integer32(0..100)",
+          "unit": "onepercent",
+          "enums": {},
+          "description": "Represents the CPU real time usage for AP."
+        },
+        "hh3cDot11APACAssociateStatus2": {
+          "oid": "1.3.6.1.4.1.25506.2.75.2.1.10.1.7",
+          "label": "hh3cDot11APACAssociateStatus2",
+          "syntax": "INTEGER",
+          "unit": "",
+          "enums": {
+            "1": "associated",
+            "2": "deassociated",
+            "3": "downloadingImage"
+          },
+          "description": "Represents associate status of AP and AC."
+        }
+      }
+    },
+    {
+      "key": "hh3cDot11RadioRxStatis64Entry",
+      "label": "射频接收字节（64 位）",
+      "module": "HH3C-DOT11-APMT-MIB",
+      "profile": "h3c-ac",
+      "scalar": false,
+      "fields": {
+        "hh3cDot11Rx64FrameBytes": {
+          "oid": "1.3.6.1.4.1.25506.2.75.2.2.30.1.9",
+          "label": "hh3cDot11Rx64FrameBytes",
+          "syntax": "Counter64",
+          "unit": "bytes",
+          "enums": {},
+          "description": "Radio frame octets indexed by AP ID and radio ID."
+        }
+      }
+    },
+    {
+      "key": "hh3cDot11APRxStatisEntry",
+      "label": "hh3cDot11APRxStatisEntry",
+      "module": "HH3C-DOT11-APMT-MIB",
+      "profile": "h3c-ac",
+      "scalar": false,
+      "fields": {
+        "hh3cDot11RxFrameBytes": {
+          "oid": "1.3.6.1.4.1.25506.2.75.2.2.1.1.9",
+          "label": "hh3cDot11RxFrameBytes",
+          "syntax": "Counter32",
+          "unit": "",
+          "enums": {},
+          "description": "Represents the bytes of frames reception."
+        },
+        "hh3cDot11RxBcastFrameCnt": {
+          "oid": "1.3.6.1.4.1.25506.2.75.2.2.1.1.4",
+          "label": "hh3cDot11RxBcastFrameCnt",
+          "syntax": "Counter32",
+          "unit": "",
+          "enums": {},
+          "description": "Represents the number of broadcast frames reception."
+        },
+        "hh3cDot11RxMcastFrameCnt": {
+          "oid": "1.3.6.1.4.1.25506.2.75.2.2.1.1.5",
+          "label": "hh3cDot11RxMcastFrameCnt",
+          "syntax": "Counter32",
+          "unit": "",
+          "enums": {},
+          "description": "Represents the number of multicast frames reception."
+        },
+        "hh3cDot11RxFcsErrCnt": {
+          "oid": "1.3.6.1.4.1.25506.2.75.2.2.1.1.8",
+          "label": "hh3cDot11RxFcsErrCnt",
+          "syntax": "Counter32",
+          "unit": "",
+          "enums": {},
+          "description": "Represents the number of FCS error frames reception."
+        },
+        "hh3cDot11RxDiscardFrameCnt": {
+          "oid": "1.3.6.1.4.1.25506.2.75.2.2.1.1.6",
+          "label": "hh3cDot11RxDiscardFrameCnt",
+          "syntax": "Counter32",
+          "unit": "",
+          "enums": {},
+          "description": "Represents the number of frames discarded by AP."
+        },
+        "hh3cDot11RadioRxAverSnr": {
+          "oid": "1.3.6.1.4.1.25506.2.75.2.2.1.1.24",
+          "label": "hh3cDot11RadioRxAverSnr",
+          "syntax": "Integer32",
+          "unit": "",
+          "enums": {},
+          "description": "Represents the average signal noise rate of this radio."
+        }
+      }
+    },
+    {
+      "key": "hh3cDot11RadioTxStatis64Entry",
+      "label": "射频发送字节（64 位）",
+      "module": "HH3C-DOT11-APMT-MIB",
+      "profile": "h3c-ac",
+      "scalar": false,
+      "fields": {
+        "hh3cDot11Tx64FrameBytes": {
+          "oid": "1.3.6.1.4.1.25506.2.75.2.2.31.1.13",
+          "label": "hh3cDot11Tx64FrameBytes",
+          "syntax": "Counter64",
+          "unit": "bytes",
+          "enums": {},
+          "description": "Radio frame octets indexed by AP ID and radio ID."
+        }
+      }
+    },
+    {
+      "key": "hh3cDot11APTxStatisEntry",
+      "label": "hh3cDot11APTxStatisEntry",
+      "module": "HH3C-DOT11-APMT-MIB",
+      "profile": "h3c-ac",
+      "scalar": false,
+      "fields": {
+        "hh3cDot11TxFrameBytes": {
+          "oid": "1.3.6.1.4.1.25506.2.75.2.2.2.1.13",
+          "label": "hh3cDot11TxFrameBytes",
+          "syntax": "Counter32",
+          "unit": "",
+          "enums": {},
+          "description": "Represents the total bytes of frames transmission."
+        },
+        "hh3cDot11RetryCnt": {
+          "oid": "1.3.6.1.4.1.25506.2.75.2.2.2.1.3",
+          "label": "hh3cDot11RetryCnt",
+          "syntax": "Counter32",
+          "unit": "",
+          "enums": {},
+          "description": "Represents the number of transmit retries."
+        },
+        "hh3cDot11MultiRetryCnt": {
+          "oid": "1.3.6.1.4.1.25506.2.75.2.2.2.1.4",
+          "label": "hh3cDot11MultiRetryCnt",
+          "syntax": "Counter32",
+          "unit": "",
+          "enums": {},
+          "description": "Represents the number of transmits that required more than one retry."
+        },
+        "hh3cDot11TxDiscardFrameCnt": {
+          "oid": "1.3.6.1.4.1.25506.2.75.2.2.2.1.12",
+          "label": "hh3cDot11TxDiscardFrameCnt",
+          "syntax": "Counter32",
+          "unit": "",
+          "enums": {},
+          "description": "Represents the number of frames discarded by AP."
+        }
+      }
+    },
+    {
+      "key": "hh3cDot11APAssocStatisEntry",
+      "label": "hh3cDot11APAssocStatisEntry",
+      "module": "HH3C-DOT11-APMT-MIB",
+      "profile": "h3c-ac",
+      "scalar": false,
+      "fields": {
+        "hh3cDot11ApStationAssocFailSum": {
+          "oid": "1.3.6.1.4.1.25506.2.75.2.2.3.1.2",
+          "label": "hh3cDot11ApStationAssocFailSum",
+          "syntax": "Counter32",
+          "unit": "",
+          "enums": {},
+          "description": "Represents the total number of station association failure with this AP."
+        },
+        "hh3cDot11ApStationCurAssocSum": {
+          "oid": "1.3.6.1.4.1.25506.2.75.2.2.3.1.6",
+          "label": "hh3cDot11ApStationCurAssocSum",
+          "syntax": "Integer32",
+          "unit": "",
+          "enums": {},
+          "description": "Represents the total number of current associated stations with this AP."
+        }
+      }
+    },
+    {
+      "key": "hh3cDot11StationAssociateEntry",
+      "label": "hh3cDot11StationAssociateEntry",
+      "module": "HH3C-DOT11-STATION-MIB",
+      "profile": "h3c-ac",
+      "scalar": false,
+      "fields": {
+        "hh3cDot11StationIPAddress": {
+          "oid": "1.3.6.1.4.1.25506.2.75.3.1.1.1.2",
+          "label": "hh3cDot11StationIPAddress",
+          "syntax": "IpAddress",
+          "unit": "",
+          "enums": {},
+          "description": "Represents the IP address of the station."
+        },
+        "hh3cDot11StationSSIDName": {
+          "oid": "1.3.6.1.4.1.25506.2.75.3.1.1.1.12",
+          "label": "hh3cDot11StationSSIDName",
+          "syntax": "Hh3cDot11SSIDStringType",
+          "unit": "",
+          "enums": {},
+          "description": "Represents the ESS name."
+        },
+        "hh3cDot11StationVlanId": {
+          "oid": "1.3.6.1.4.1.25506.2.75.3.1.1.1.11",
+          "label": "hh3cDot11StationVlanId",
+          "syntax": "Integer32",
+          "unit": "",
+          "enums": {},
+          "description": "Represents Vlan ID to which the station is associated."
+        },
+        "hh3cDot11StationRxSNR": {
+          "oid": "1.3.6.1.4.1.25506.2.75.3.1.1.1.17",
+          "label": "hh3cDot11StationRxSNR",
+          "syntax": "Integer32",
+          "unit": "One Percent",
+          "enums": {},
+          "description": "Represents the signal and noise strength ratio of frame reception."
+        },
+        "hh3cDot11StationRSSI": {
+          "oid": "1.3.6.1.4.1.25506.2.75.3.1.1.1.7",
+          "label": "hh3cDot11StationRSSI",
+          "syntax": "Integer32",
+          "unit": "",
+          "enums": {},
+          "description": "Represents a device-dependent measure of the RSSI. It is the received signal strength indication. The maximum value is defined by chip set vendors"
+        },
+        "hh3cDot11StationRxNoise": {
+          "oid": "1.3.6.1.4.1.25506.2.75.3.1.1.1.22",
+          "label": "hh3cDot11StationRxNoise",
+          "syntax": "Integer32",
+          "unit": "",
+          "enums": {},
+          "description": "Represents the received noise of the station."
+        },
+        "hh3cDot11StationTxRate": {
+          "oid": "1.3.6.1.4.1.25506.2.75.3.1.1.1.18",
+          "label": "hh3cDot11StationTxRate",
+          "syntax": "Integer32",
+          "unit": "Mbps",
+          "enums": {},
+          "description": "Represents the transmission rate of frame."
+        },
+        "hh3cDot11StationRxRate": {
+          "oid": "1.3.6.1.4.1.25506.2.75.3.1.1.1.19",
+          "label": "hh3cDot11StationRxRate",
+          "syntax": "Integer32",
+          "unit": "Mbps",
+          "enums": {},
+          "description": "Represents the reception rate of frame."
+        },
+        "hh3cDot11StationUpTimeTicks": {
+          "oid": "1.3.6.1.4.1.25506.2.75.3.1.1.1.28",
+          "label": "hh3cDot11StationUpTimeTicks",
+          "syntax": "TimeTicks",
+          "unit": "seconds",
+          "enums": {},
+          "description": "Represents how long this station has been associated with this device."
+        },
+        "hh3cDot11StationChannel": {
+          "oid": "1.3.6.1.4.1.25506.2.75.3.1.1.1.8",
+          "label": "hh3cDot11StationChannel",
+          "syntax": "Hh3cDot11ChannelScopeType",
+          "unit": "",
+          "enums": {},
+          "description": "Represents current radio channel used by station."
+        },
+        "hh3cDot11StationVendorName": {
+          "oid": "1.3.6.1.4.1.25506.2.75.3.1.1.1.20",
+          "label": "hh3cDot11StationVendorName",
+          "syntax": "OCTET STRING(SIZE(0..127))",
+          "unit": "",
+          "enums": {},
+          "description": "Represents the vendor name of the station."
+        }
+      }
+    },
+    {
+      "key": "hh3cDot11StationAPRelationEntry",
+      "label": "hh3cDot11StationAPRelationEntry",
+      "module": "HH3C-DOT11-STATION-MIB",
+      "profile": "h3c-ac",
+      "scalar": false,
+      "fields": {
+        "hh3cDot11CurrAPID": {
+          "oid": "1.3.6.1.4.1.25506.2.75.3.1.2.1.1",
+          "label": "hh3cDot11CurrAPID",
+          "syntax": "Hh3cDot11ObjectIDType",
+          "unit": "",
+          "enums": {},
+          "description": "To uniquely identify each AP, and relation-ship between hh3cDot11CurrAPID and AP device will be static."
+        },
+        "hh3cDot11CurrRadioID": {
+          "oid": "1.3.6.1.4.1.25506.2.75.3.1.2.1.2",
+          "label": "hh3cDot11CurrRadioID",
+          "syntax": "Hh3cDot11RadioScopeType",
+          "unit": "",
+          "enums": {},
+          "description": "Represents each radio."
+        }
+      }
+    },
+    {
+      "key": "hh3cDot11StationStatisEntry",
+      "label": "hh3cDot11StationStatisEntry",
+      "module": "HH3C-DOT11-STATION-MIB",
+      "profile": "h3c-ac",
+      "scalar": false,
+      "fields": {
+        "hh3cDot11StationRxFrameBytes": {
+          "oid": "1.3.6.1.4.1.25506.2.75.3.1.3.1.4",
+          "label": "hh3cDot11StationRxFrameBytes",
+          "syntax": "Counter64",
+          "unit": "bytes",
+          "enums": {},
+          "description": "Represents the count of bytes that are received by AP from station."
+        },
+        "hh3cDot11StationTxFrameBytes": {
+          "oid": "1.3.6.1.4.1.25506.2.75.3.1.3.1.5",
+          "label": "hh3cDot11StationTxFrameBytes",
+          "syntax": "Counter64",
+          "unit": "bytes",
+          "enums": {},
+          "description": "Represents the count of bytes that are sent to station from AP."
+        },
+        "hh3cDot11StationRxRetryPkts": {
+          "oid": "1.3.6.1.4.1.25506.2.75.3.1.3.1.7",
+          "label": "hh3cDot11StationRxRetryPkts",
+          "syntax": "Counter32",
+          "unit": "",
+          "enums": {},
+          "description": "Represents the count of frames that are retransmitted to AP from station."
+        },
+        "hh3cDot11StationTxRetryPkts": {
+          "oid": "1.3.6.1.4.1.25506.2.75.3.1.3.1.8",
+          "label": "hh3cDot11StationTxRetryPkts",
+          "syntax": "Counter32",
+          "unit": "",
+          "enums": {},
+          "description": "Represents the count of frames that are retransmitted to station from AP."
+        }
+      }
+    },
+    {
+      "key": "hh3cEntityExtStateEntry",
+      "label": "H3C 设备健康",
+      "module": "HH3C-ENTITY-EXT-MIB",
+      "profile": "h3c",
+      "scalar": false,
+      "fields": {
+        "hh3cEntityExtCpuUsage": {
+          "oid": "1.3.6.1.4.1.25506.2.6.1.1.1.1.6",
+          "label": "CPU 使用率",
+          "syntax": "Integer32 (0..100)",
+          "unit": "%",
+          "enums": {},
+          "description": "The CPU usage for this entity. Generally, the overall CPU usage on the entity is calculated, independent of the number of CPUs on the entity."
+        },
+        "hh3cEntityExtMemUsage": {
+          "oid": "1.3.6.1.4.1.25506.2.6.1.1.1.1.8",
+          "label": "内存使用率",
+          "syntax": "Integer32 (0..100)",
+          "unit": "%",
+          "enums": {},
+          "description": "The memory usage for the entity. This object indicates what percent of memory are used."
+        },
+        "hh3cEntityExtTemperature": {
+          "oid": "1.3.6.1.4.1.25506.2.6.1.1.1.1.12",
+          "label": "温度",
+          "syntax": "Integer32",
+          "unit": "",
+          "enums": {},
+          "description": "The temperature for the entity."
+        },
+        "hh3cEntityExtErrorStatus": {
+          "oid": "1.3.6.1.4.1.25506.2.6.1.1.1.1.19",
+          "label": "实体健康状态",
+          "syntax": "INTEGER",
+          "unit": "",
+          "enums": {
+            "1": "notSupported",
+            "2": "normal",
+            "3": "postFailure",
+            "4": "entityAbsent",
+            "11": "poeError",
+            "21": "stackError",
+            "22": "stackPortBlocked",
+            "23": "stackPortFailed",
+            "31": "sfpRecvError",
+            "32": "sfpSendError",
+            "33": "sfpBothError",
+            "41": "fanError",
+            "51": "psuError",
+            "61": "rpsError",
+            "71": "moduleFaulty",
+            "81": "sensorError",
+            "91": "hardwareFaulty"
+          },
+          "description": "Indicate the error state of this entity object. Now it only supports Port, general power supply, RPS power supply and board/Subcard. It may have one of these values. The following four values can be used for all kinds of entities. notSupported(1) means this entity cannot support this function. normal(2) means the statement of this entity is normal. for ports, it doesn't differentiate 10M/s, 100M/s, 1000M/s, duplex and half-duplex. For fan, power supply and board-Subcard, it means their states are normal. postFailure(3) means the entity fails to POST. entityAbsent(4) means the entity is absent now. The following values is depended on the entity. For Port entities, it may have the following values. If its POST is failure, then the value of the instance will be postFailure(3), otherwise the value will be normal(2). If enable power supply over Ethernet on this port is failure, the value of this instance will be poeError(11), otherwise it will be normal(2). For stack port, if it connects to another stack port normally, and these two units merge into one stack, then the value of this instance will be normal(2). If something wrong occurs and the unit cannot merge into stack, the value of this instance will be stackPortFailed(23). If the stack port forms resilient daisy chain with another stack port on the other unit, the value of this instance will be stackPortBlocked(22). For SFP ports, if it fail to receive, the value of this instance will be sfpRecvError(31), if it fail to send, the value is sfpSendError(32), if it fail to send and receive, the value is sfpBothError(33), otherwise it will be normal(2). fanError(41) means that the fan stops working. psuError(51) means that the Power Supply Unit is in the state of fault. rpsError(61) means the RPS is in the state of fault. moduleFaulty(71) means the Module is in the state of fault. sensorError(81) means the sensor is in the state of fault. hardwareFaulty(91) means the hardware of specified entity is in the state of fault. NMS must be compatible with the states which may be added in the future."
+        },
+        "hh3cEntityExtOperStatus": {
+          "oid": "1.3.6.1.4.1.25506.2.6.1.1.1.1.3",
+          "label": "运行状态",
+          "syntax": "Hh3cOperState",
+          "unit": "",
+          "enums": {},
+          "description": "The operate state for this object."
+        },
+        "hh3cEntityExtUpTime": {
+          "oid": "1.3.6.1.4.1.25506.2.6.1.1.1.1.11",
+          "label": "运行时间",
+          "syntax": "Integer32",
+          "unit": "seconds",
+          "enums": {},
+          "description": "The uptime for the entity. The meaning of uptime is when the entity is up, and the value of the object will add 1 seconds while the entity is running."
+        }
+      }
+    },
+    {
+      "key": "hh3cEntityExtPowerEntry",
+      "label": "H3C 设备健康",
+      "module": "HH3C-ENTITY-EXT-MIB",
+      "profile": "h3c",
+      "scalar": false,
+      "fields": {
+        "hh3cEntityExtCurrentPower": {
+          "oid": "1.3.6.1.4.1.25506.2.6.1.3.1.1.3",
+          "label": "当前功耗",
+          "syntax": "Gauge32",
+          "unit": "",
+          "enums": {},
+          "description": "The measured usage power of the entity expressed in milliWatts."
+        }
+      }
+    },
+    {
+      "key": "hh3cTransceiverInfoEntry",
+      "label": "H3C 光模块",
+      "module": "HH3C-TRANSCEIVER-INFO-MIB",
+      "profile": "h3c",
+      "scalar": false,
+      "fields": {
+        "hh3cTransceiverVendorName": {
+          "oid": "1.3.6.1.4.1.25506.2.70.1.1.1.4",
+          "label": "hh3cTransceiverVendorName",
+          "syntax": "OCTET STRING",
+          "unit": "",
+          "enums": {},
+          "description": "Vendor name of the interface."
+        },
+        "hh3cTransceiverSerialNumber": {
+          "oid": "1.3.6.1.4.1.25506.2.70.1.1.1.5",
+          "label": "hh3cTransceiverSerialNumber",
+          "syntax": "OCTET STRING",
+          "unit": "",
+          "enums": {},
+          "description": "Serial number of the interface."
+        },
+        "hh3cTransceiverCurTXPower": {
+          "oid": "1.3.6.1.4.1.25506.2.70.1.1.1.9",
+          "label": "发射光功率",
+          "syntax": "Integer32",
+          "unit": "",
+          "enums": {},
+          "description": "Indicating the current transmitted power. The unit is in hundredths of dBm."
+        },
+        "hh3cTransceiverCurRXPower": {
+          "oid": "1.3.6.1.4.1.25506.2.70.1.1.1.12",
+          "label": "接收光功率",
+          "syntax": "Integer32",
+          "unit": "",
+          "enums": {},
+          "description": "Indicating the current received power. The unit is in hundredths of dBm."
+        },
+        "hh3cTransceiverTemperature": {
+          "oid": "1.3.6.1.4.1.25506.2.70.1.1.1.15",
+          "label": "光模块温度",
+          "syntax": "Integer32",
+          "unit": "",
+          "enums": {},
+          "description": "Indicating the current temperature. The unit is Celsius centigrade."
+        },
+        "hh3cTransceiverDiagnostic": {
+          "oid": "1.3.6.1.4.1.25506.2.70.1.1.1.8",
+          "label": "数字诊断",
+          "syntax": "Integer32",
+          "unit": "",
+          "enums": {
+            "1": "支持",
+            "2": "不支持"
+          },
+          "description": "Transceiver diagnostic capability."
+        },
+        "hh3cTransceiverMinRXPower": {
+          "oid": "1.3.6.1.4.1.25506.2.70.1.1.1.14",
+          "label": "最低接收参考",
+          "syntax": "Integer32",
+          "unit": "hundredths of dBm",
+          "enums": {},
+          "description": "Module-reported receive power reference."
+        },
+        "hh3cTransceiverMaxRXPower": {
+          "oid": "1.3.6.1.4.1.25506.2.70.1.1.1.13",
+          "label": "最高接收参考",
+          "syntax": "Integer32",
+          "unit": "hundredths of dBm",
+          "enums": {},
+          "description": "Module-reported receive power reference."
+        }
+      }
+    },
+    {
+      "key": "hpicfSensorEntry",
+      "label": "Aruba 电源、风扇与温度",
+      "module": "HP-ICF-CHASSIS",
+      "profile": "aruba-switch",
+      "scalar": false,
+      "fields": {
+        "hpicfSensorDescr": {
+          "oid": "1.3.6.1.4.1.11.2.14.11.1.2.6.1.7",
+          "label": "传感器",
+          "syntax": "DisplayString",
+          "unit": "",
+          "enums": {},
+          "description": "A textual description of the sensor."
+        },
+        "hpicfSensorStatus": {
+          "oid": "1.3.6.1.4.1.11.2.14.11.1.2.6.1.4",
+          "label": "传感器状态",
+          "syntax": "INTEGER {",
+          "unit": "",
+          "enums": {
+            "1": "unknown",
+            "2": "bad",
+            "3": "warning",
+            "4": "good",
+            "5": "notPresent"
+          },
+          "description": "Actual status indicated by the sensor."
+        },
+        "hpicfSensorWarnings": {
+          "oid": "1.3.6.1.4.1.11.2.14.11.1.2.6.1.5",
+          "label": "累计警告数",
+          "syntax": "Counter32",
+          "unit": "",
+          "enums": {},
+          "description": "The number of times hpicfSensorStatus has entered the 'warning'(3) state."
+        },
+        "hpicfSensorFailures": {
+          "oid": "1.3.6.1.4.1.11.2.14.11.1.2.6.1.6",
+          "label": "累计故障数",
+          "syntax": "Counter32",
+          "unit": "",
+          "enums": {},
+          "description": "The number of times hpicfSensorStatus has entered the 'bad'(2) state."
+        }
+      }
+    },
+    {
+      "key": "hpSystemAirTempEntry",
+      "label": "Aruba 电源、风扇与温度",
+      "module": "HP-ICF-CHASSIS",
+      "profile": "aruba-switch",
+      "scalar": false,
+      "fields": {
+        "hpSystemAirName": {
+          "oid": "1.3.6.1.4.1.11.2.14.11.1.2.8.1.1.2",
+          "label": "hpSystemAirName",
+          "syntax": "OCTET STRING(SIZE(1..20))",
+          "unit": "",
+          "enums": {},
+          "description": "This object describes name of the system which is chassis attached temperature sensor number. For example if the index (hpSystemAirSensor) is '0' then the system name is sys-1. Index starts from '0' but sensor number is '1'."
+        },
+        "hpSystemAirCurrentTemp": {
+          "oid": "1.3.6.1.4.1.11.2.14.11.1.2.8.1.1.3",
+          "label": "hpSystemAirCurrentTemp",
+          "syntax": "OCTET STRING(SIZE(1..6))",
+          "unit": "",
+          "enums": {},
+          "description": "This object gives current temperature of the system. This is the current temperature given by the indexed chassis attached temperature sensor on box."
+        },
+        "hpSystemAirThresholdTemp": {
+          "oid": "1.3.6.1.4.1.11.2.14.11.1.2.8.1.1.7",
+          "label": "hpSystemAirThresholdTemp",
+          "syntax": "OCTET STRING(SIZE(1..6))",
+          "unit": "",
+          "enums": {},
+          "description": "This object gives Threshold temperature of the system. This is the utmost temperature that the chassis can sustain. If chassis temperature is above threshold then alarm will ring to inform over temperature condition."
+        }
+      }
+    },
+    {
+      "key": "hpicfPowerSupplyEntry",
+      "label": "Aruba 电源、风扇与温度",
+      "module": "HP-ICF-CHASSIS",
+      "profile": "aruba-switch",
+      "scalar": false,
+      "fields": {
+        "hpicfPowerSupplyStatus": {
+          "oid": "1.3.6.1.4.1.11.2.14.11.1.2.11.1.2",
+          "label": "hpicfPowerSupplyStatus",
+          "syntax": "INTEGER {",
+          "unit": "",
+          "enums": {
+            "1": "ok",
+            "2": "inserted",
+            "3": "removed",
+            "4": "faulted"
+          },
+          "description": "Provides the status of the internal power supply unit when the switch supports removable power supply units."
+        }
+      }
+    },
+    {
+      "key": "hpicfXcvrInfoEntry",
+      "label": "Aruba 光模块",
+      "module": "HP-ICF-TRANSCEIVER-MIB",
+      "profile": "aruba-switch",
+      "scalar": false,
+      "fields": {
+        "hpicfXcvrModel": {
+          "oid": "1.3.6.1.4.1.11.2.14.11.5.1.82.1.1.1.1.3",
+          "label": "hpicfXcvrModel",
+          "syntax": "SnmpAdminString (SIZE(1..32))",
+          "unit": "",
+          "enums": {},
+          "description": "A textual description of the transceiver model number."
+        },
+        "hpicfXcvrSerial": {
+          "oid": "1.3.6.1.4.1.11.2.14.11.5.1.82.1.1.1.1.4",
+          "label": "hpicfXcvrSerial",
+          "syntax": "SnmpAdminString (SIZE(1..32))",
+          "unit": "",
+          "enums": {},
+          "description": "A textual description of the transceiver serial number."
+        },
+        "hpicfXcvrTemp": {
+          "oid": "1.3.6.1.4.1.11.2.14.11.5.1.82.1.1.1.1.11",
+          "label": "光模块温度",
+          "syntax": "Integer32",
+          "unit": "thousandths of degrees Celsius",
+          "enums": {},
+          "description": "This is transceiver internal temperature in thousandths of degrees Celsius. As an example: 49120 is 49.120 degrees Celsius. The value of this object is valid when the value of the hpicfXcvrDiagnostics object is DOM."
+        },
+        "hpicfXcvrTxPower": {
+          "oid": "1.3.6.1.4.1.11.2.14.11.5.1.82.1.1.1.1.14",
+          "label": "发射光功率",
+          "syntax": "Integer32",
+          "unit": "thousandths of dBm",
+          "enums": {},
+          "description": "This is transmit output power in thousandths of dBm. As an example: -5840 is -5.840dBm. -in dBm (0 microwatts) will be reported as -99999999. The value of this object is valid when the value of the hpicfXcvrDiagnostics object is DOM."
+        },
+        "hpicfXcvrRxPower": {
+          "oid": "1.3.6.1.4.1.11.2.14.11.5.1.82.1.1.1.1.15",
+          "label": "接收光功率",
+          "syntax": "Integer32",
+          "unit": "thousandths of dBm",
+          "enums": {},
+          "description": "This is received optical power in thousandths of dBm. As an example: -5840 is -5.840dBm. -in dBm (0 microwatts) will be reported as -99999999. The value of this object is valid when the value of the hpicfXcvrDiagnostics object is DOM."
+        },
+        "hpicfXcvrDiagnostics": {
+          "oid": "1.3.6.1.4.1.11.2.14.11.5.1.82.1.1.1.1.9",
+          "label": "诊断模式",
+          "syntax": "Integer32",
+          "unit": "",
+          "enums": {
+            "0": "无",
+            "1": "DOM",
+            "2": "VCT",
+            "3": "其他"
+          },
+          "description": "Transceiver diagnostic capability."
+        }
+      }
+    },
+    {
+      "key": "hpicfPoePethPsePortEntry",
+      "label": "Aruba PoE",
+      "module": "HP-ICF-POE-MIB",
+      "profile": "aruba-switch",
+      "scalar": false,
+      "fields": {
+        "hpicfPoePethPsePortActualPower": {
+          "oid": "1.3.6.1.4.1.11.2.14.11.1.9.1.1.1.8",
+          "label": "PoE 实际功率",
+          "syntax": "Integer32",
+          "unit": "milli-watts",
+          "enums": {},
+          "description": "This field specifies the actual power drained by the device connected to this port."
+        },
+        "hpicfPoePethPsePortOperStatus": {
+          "oid": "1.3.6.1.4.1.11.2.14.11.1.9.1.1.1.9",
+          "label": "PoE 状态",
+          "syntax": "INTEGER {",
+          "unit": "",
+          "enums": {
+            "1": "deny",
+            "2": "off",
+            "3": "on"
+          },
+          "description": "This field specifies the operational status of the port"
+        },
+        "hpicfPoePethPsePortPeakPower": {
+          "oid": "1.3.6.1.4.1.11.2.14.11.1.9.1.1.1.12",
+          "label": "端口峰值功率",
+          "syntax": "Integer32",
+          "unit": "mW",
+          "enums": {},
+          "description": "端口峰值功率"
+        }
+      }
+    },
+    {
+      "key": "hpicfPseFeaturesEntry",
+      "label": "Aruba PoE",
+      "module": "HP-ICF-POE-MIB",
+      "profile": "aruba-switch",
+      "scalar": false,
+      "fields": {
+        "hpicfPseAvailablePower": {
+          "oid": "1.3.6.1.4.1.11.2.14.11.1.9.1.6.1.4",
+          "label": "PoE 可用功率",
+          "syntax": "Integer32 (0..2147483647)",
+          "unit": "Watts",
+          "enums": {},
+          "description": "This field specifies the total power available on this Power source equipment. This includes internal and external power supplies."
+        },
+        "hpicfPseUsedPower": {
+          "oid": "1.3.6.1.4.1.11.2.14.11.1.9.1.6.1.5",
+          "label": "PoE 已用功率",
+          "syntax": "Integer32 (0..2147483647)",
+          "unit": "Watts",
+          "enums": {},
+          "description": "This field specifies the total power allocated on the Power Source Equipment. This is the sum of the power allocated to all the ports on the PSE."
+        }
+      }
+    },
+    {
+      "key": "STATISTICS-MIB",
+      "label": "Aruba CPU 与内存",
+      "module": "STATISTICS-MIB",
+      "profile": "aruba-switch",
+      "scalar": true,
+      "fields": {
+        "hpSwitchCpuStat": {
+          "oid": "1.3.6.1.4.1.11.2.14.11.5.1.9.6.1.0",
+          "label": "CPU 使用率",
+          "syntax": "INTEGER (0..100)",
+          "unit": "%",
+          "enums": {},
+          "description": "The CPU utilization in percent(%)."
+        }
+      }
+    },
+    {
+      "key": "hpLocalMemEntry",
+      "label": "本机内存",
+      "module": "NETSWITCH-MIB",
+      "profile": "aruba-switch",
+      "scalar": false,
+      "fields": {
+        "hpLocalMemTotalBytes": {
+          "oid": "1.3.6.1.4.1.11.2.14.11.5.1.1.2.1.1.1.5",
+          "label": "可用内存总量",
+          "syntax": "Integer32",
+          "unit": "bytes",
+          "enums": {},
+          "description": "可用内存总量"
+        },
+        "hpLocalMemFreeBytes": {
+          "oid": "1.3.6.1.4.1.11.2.14.11.5.1.1.2.1.1.1.6",
+          "label": "空闲内存",
+          "syntax": "Integer32",
+          "unit": "bytes",
+          "enums": {},
+          "description": "空闲内存"
+        }
+      }
+    },
+    {
+      "key": "entPhySensorEntry",
+      "label": "实体传感器",
+      "module": "ENTITY-SENSOR-MIB",
+      "profile": "aruba-switch",
+      "scalar": false,
+      "fields": {
+        "entPhySensorType": {
+          "oid": "1.3.6.1.2.1.99.1.1.1.1",
+          "label": "类型",
+          "syntax": "Integer32",
+          "unit": "",
+          "enums": {},
+          "description": "类型"
+        },
+        "entPhySensorScale": {
+          "oid": "1.3.6.1.2.1.99.1.1.1.2",
+          "label": "量级",
+          "syntax": "Integer32",
+          "unit": "",
+          "enums": {},
+          "description": "量级"
+        },
+        "entPhySensorPrecision": {
+          "oid": "1.3.6.1.2.1.99.1.1.1.3",
+          "label": "小数位",
+          "syntax": "Integer32",
+          "unit": "",
+          "enums": {},
+          "description": "小数位"
+        },
+        "entPhySensorValue": {
+          "oid": "1.3.6.1.2.1.99.1.1.1.4",
+          "label": "传感器原值",
+          "syntax": "Integer32",
+          "unit": "",
+          "enums": {},
+          "description": "传感器原值"
+        },
+        "entPhySensorOperStatus": {
+          "oid": "1.3.6.1.2.1.99.1.1.1.5",
+          "label": "传感器状态",
+          "syntax": "Integer32",
+          "unit": "",
+          "enums": {},
+          "description": "传感器状态"
+        }
+      }
+    },
+    {
+      "key": "hpSwitchFddiSystemStatEntry",
+      "label": "Aruba CPU 与内存",
+      "module": "STATISTICS-MIB",
+      "profile": "aruba-switch",
+      "scalar": false,
+      "fields": {
+        "hpSwitchFddiSystemMemoryTotal": {
+          "oid": "1.3.6.1.4.1.11.2.14.11.5.1.9.8.1.1.4",
+          "label": "hpSwitchFddiSystemMemoryTotal",
+          "syntax": "INTEGER",
+          "unit": "",
+          "enums": {},
+          "description": "The number of currently installed bytes."
+        },
+        "hpSwitchFddiSystemMemoryFree": {
+          "oid": "1.3.6.1.4.1.11.2.14.11.5.1.9.8.1.1.5",
+          "label": "hpSwitchFddiSystemMemoryFree",
+          "syntax": "INTEGER",
+          "unit": "",
+          "enums": {},
+          "description": "The number of available (unallocated) bytes."
+        }
+      }
+    },
+    {
+      "key": "entPhysicalEntry",
+      "label": "实体与资产信息",
+      "module": "ENTITY-MIB",
+      "profile": "all",
+      "scalar": false,
+      "fields": {
+        "entPhysicalDescr": {
+          "oid": "1.3.6.1.2.1.47.1.1.1.1.2",
+          "label": "实体描述",
+          "syntax": "SnmpAdminString",
+          "unit": "",
+          "enums": {},
+          "description": "A textual description of physical entity. This object should contain a string that identifies the manufacturer's name for the physical entity and should be set to a distinct value for each version or model of the physical entity."
+        },
+        "entPhysicalName": {
+          "oid": "1.3.6.1.2.1.47.1.1.1.1.7",
+          "label": "实体名称",
+          "syntax": "SnmpAdminString",
+          "unit": "",
+          "enums": {},
+          "description": "The textual name of the physical entity. The value of this object should be the name of the component as assigned by the local device and should be suitable for use in commands entered at the device's 'console'. This might be a text name (e.g., 'console') or a simple component number (e.g., port or module number, such as '1'), depending on the physical component naming syntax of the device. If there is no local name, or if this object is otherwise not applicable, then this object contains a zero-length string. Note that the value of entPhysicalName for two physical entities will be the same in the event that the console interface does not distinguish between them, e.g., slot-1 and the card in slot-1."
+        },
+        "entPhysicalClass": {
+          "oid": "1.3.6.1.2.1.47.1.1.1.1.5",
+          "label": "实体类型",
+          "syntax": "IANAPhysicalClass",
+          "unit": "",
+          "enums": {},
+          "description": "An indication of the general hardware type of the physical entity. An agent should set this object to the standard enumeration value that most accurately indicates the general class of the physical entity, or the primary class if there is more than one entity. If no appropriate standard registration identifier exists for this physical entity, then the value 'other(1)' is returned. If the value is unknown by this agent, then the value 'unknown(2)' is returned."
+        },
+        "entPhysicalHardwareRev": {
+          "oid": "1.3.6.1.2.1.47.1.1.1.1.8",
+          "label": "硬件版本",
+          "syntax": "SnmpAdminString",
+          "unit": "",
+          "enums": {},
+          "description": "The vendor-specific hardware revision string for the physical entity. The preferred value is the hardware revision identifier actually printed on the component itself (if present). Note that if revision information is stored internally in a non-printable (e.g., binary) format, then the agent must convert such information to a printable format in an implementation-specific manner. If no specific hardware revision string is associated with the physical component, or if this information is unknown to the agent, then this object will contain a zero-length string."
+        },
+        "entPhysicalFirmwareRev": {
+          "oid": "1.3.6.1.2.1.47.1.1.1.1.9",
+          "label": "固件版本",
+          "syntax": "SnmpAdminString",
+          "unit": "",
+          "enums": {},
+          "description": "The vendor-specific firmware revision string for the physical entity. Note that if revision information is stored internally in a non-printable (e.g., binary) format, then the agent must convert such information to a printable format in an implementation-specific manner. If no specific firmware programs are associated with the physical component, or if this information is unknown to the agent, then this object will contain a zero-length string."
+        },
+        "entPhysicalSoftwareRev": {
+          "oid": "1.3.6.1.2.1.47.1.1.1.1.10",
+          "label": "软件版本",
+          "syntax": "SnmpAdminString",
+          "unit": "",
+          "enums": {},
+          "description": "The vendor-specific software revision string for the physical entity. Note that if revision information is stored internally in a non-printable (e.g., binary) format, then the agent must convert such information to a printable format in an implementation-specific manner. If no specific software programs are associated with the physical component, or if this information is unknown to the agent, then this object will contain a zero-length string."
+        },
+        "entPhysicalSerialNum": {
+          "oid": "1.3.6.1.2.1.47.1.1.1.1.11",
+          "label": "序列号",
+          "syntax": "SnmpAdminString (SIZE (0..32))",
+          "unit": "",
+          "enums": {},
+          "description": "The vendor-specific serial number string for the physical entity. The preferred value is the serial number string actually printed on the component itself (if present). On the first instantiation of a physical entity, the value of entPhysicalSerialNum associated with that entity is set to the correct vendor-assigned serial number, if this information is available to the agent. If a serial number is unknown or non-existent, the entPhysicalSerialNum will be set to a zero-length string instead. Note that implementations that can correctly identify the serial numbers of all installed physical entities do not need to provide write access to the entPhysicalSerialNum object. Agents that cannot provide non-volatile storage for the entPhysicalSerialNum strings are not required to implement write access for this object. Not every physical component will have a serial number, or even need one. Physical entities for which the associated value of the entPhysicalIsFRU object is equal to 'false(2)' (e.g., the repeater ports within a repeater module) do not need their own unique serial numbers. An agent does not have to provide write access for such entities and may return a zero-length string. If write access is implemented for an instance of entPhysicalSerialNum and a value is written into the instance, the agent must retain the supplied value in the entPhysicalSerialNum instance (associated with the same physical entity) for as long as that entity remains instantiated. This includes instantiations across all re-initializations/reboots of the network management system, including those resulting in a change of the physical entity's entPhysicalIndex value."
+        },
+        "entPhysicalMfgName": {
+          "oid": "1.3.6.1.2.1.47.1.1.1.1.12",
+          "label": "厂商",
+          "syntax": "SnmpAdminString",
+          "unit": "",
+          "enums": {},
+          "description": "The name of the manufacturer of this physical component. The preferred value is the manufacturer name string actually printed on the component itself (if present). Note that comparisons between instances of the entPhysicalModelName, entPhysicalFirmwareRev, entPhysicalSoftwareRev, and the entPhysicalSerialNum objects are only meaningful amongst entPhysicalEntries with the same value of entPhysicalMfgName. If the manufacturer name string associated with the physical component is unknown to the agent, then this object will contain a zero-length string."
+        },
+        "entPhysicalModelName": {
+          "oid": "1.3.6.1.2.1.47.1.1.1.1.13",
+          "label": "型号",
+          "syntax": "SnmpAdminString",
+          "unit": "",
+          "enums": {},
+          "description": "The vendor-specific model name identifier string associated with this physical component. The preferred value is the customer-visible part number, which may be printed on the component itself. If the model name string associated with the physical component is unknown to the agent, then this object will contain a zero-length string."
+        }
+      }
+    },
+    {
+      "key": "pethPsePortEntry",
+      "label": "PoE 供电",
+      "module": "POWER-ETHERNET-MIB",
+      "profile": "all",
+      "scalar": false,
+      "fields": {
+        "pethPsePortDetectionStatus": {
+          "oid": "1.3.6.1.2.1.105.1.1.1.6",
+          "label": "pethPsePortDetectionStatus",
+          "syntax": "INTEGER   {",
+          "unit": "",
+          "enums": {
+            "1": "disabled",
+            "2": "searching",
+            "3": "deliveringPower",
+            "4": "fault",
+            "5": "test",
+            "6": "otherFault"
+          },
+          "description": "Describes the operational status of the port PD detection. A value of disabled(1)- indicates that the PSE State diagram is in the state DISABLED. A value of deliveringPower(3) - indicates that the PSE State diagram is in the state POWER_ON for a duration greater than tlim max (see IEEE Std 802.3af Table 33-5 tlim). A value of fault(4) - indicates that the PSE State diagram is in the state TEST_ERROR. A value of test(5) - indicates that the PSE State diagram is in the state TEST_MODE. A value of otherFault(6) - indicates that the PSE State diagram is in the state IDLE due to the variable error_conditions. A value of searching(2)- indicates the PSE State diagram is in a state other than those listed above."
+        },
+        "pethPsePortPowerPriority": {
+          "oid": "1.3.6.1.2.1.105.1.1.1.7",
+          "label": "pethPsePortPowerPriority",
+          "syntax": "INTEGER   {",
+          "unit": "",
+          "enums": {
+            "1": "critical",
+            "2": "high",
+            "3": "low"
+          },
+          "description": "This object controls the priority of the port from the point of view of a power management algorithm. The priority that is set by this variable could be used by a control mechanism that prevents over current situations by disconnecting first ports with lower power priority. Ports that connect devices critical to the operation of the network - like the E911 telephones ports - should be set to higher priority."
+        },
+        "pethPsePortPowerClassifications": {
+          "oid": "1.3.6.1.2.1.105.1.1.1.10",
+          "label": "pethPsePortPowerClassifications",
+          "syntax": "INTEGER   {",
+          "unit": "",
+          "enums": {
+            "1": "class0",
+            "2": "class1",
+            "3": "class2",
+            "4": "class3",
+            "5": "class4"
+          },
+          "description": "Classification is a way to tag different terminals on the Power over LAN network according to their power consumption. Devices such as IP telephones, WLAN access points and others, will be classified according to their power requirements. The meaning of the classification labels is defined in the IEEE specification. This variable is valid only while a PD is being powered, that is, while the attribute pethPsePortDetectionStatus is reporting the enumeration deliveringPower."
+        },
+        "pethPsePortAdminEnable": {
+          "oid": "1.3.6.1.2.1.105.1.1.1.3",
+          "label": "PoE 管理状态",
+          "syntax": "INTEGER",
+          "unit": "",
+          "enums": {
+            "1": "enabled",
+            "2": "disabled"
+          },
+          "description": "PoE 管理状态"
+        },
+        "pethPsePortPowerDeniedCounter": {
+          "oid": "1.3.6.1.2.1.105.1.1.1.12",
+          "label": "累计拒绝供电",
+          "syntax": "Counter32",
+          "unit": "",
+          "enums": {},
+          "description": "累计拒绝供电"
+        },
+        "pethPsePortOverLoadCounter": {
+          "oid": "1.3.6.1.2.1.105.1.1.1.13",
+          "label": "累计过载",
+          "syntax": "Counter32",
+          "unit": "",
+          "enums": {},
+          "description": "累计过载"
+        },
+        "pethPsePortShortCounter": {
+          "oid": "1.3.6.1.2.1.105.1.1.1.14",
+          "label": "累计短路",
+          "syntax": "Counter32",
+          "unit": "",
+          "enums": {},
+          "description": "累计短路"
+        }
+      }
+    },
+    {
+      "key": "hh3cPsePortEntry",
+      "label": "H3C PoE 端口功率",
+      "module": "HH3C-POWER-ETH-EXT-MIB",
+      "profile": "h3c-poe",
+      "scalar": false,
+      "fields": {
+        "hh3cPsePortCurrentPower": {
+          "oid": "1.3.6.1.4.1.25506.2.14.1.1.5",
+          "label": "端口实际功率",
+          "syntax": "Integer32",
+          "unit": "mW",
+          "enums": {},
+          "description": "端口实际功率"
+        },
+        "hh3cPsePortPowerLimit": {
+          "oid": "1.3.6.1.4.1.25506.2.14.1.1.6",
+          "label": "端口功率上限",
+          "syntax": "Integer32",
+          "unit": "mW",
+          "enums": {},
+          "description": "端口功率上限"
+        },
+        "hh3cPsePortPeakPower": {
+          "oid": "1.3.6.1.4.1.25506.2.14.1.1.3",
+          "label": "端口峰值功率",
+          "syntax": "Integer32",
+          "unit": "mW",
+          "enums": {},
+          "description": "端口峰值功率"
+        }
+      }
+    },
+    {
+      "key": "pethMainPseEntry",
+      "label": "PoE 供电",
+      "module": "POWER-ETHERNET-MIB",
+      "profile": "all",
+      "scalar": false,
+      "fields": {
+        "pethMainPseConsumptionPower": {
+          "oid": "1.3.6.1.2.1.105.1.3.1.1.4",
+          "label": "pethMainPseConsumptionPower",
+          "syntax": "Gauge32",
+          "unit": "Watts",
+          "enums": {},
+          "description": "Measured usage power expressed in Watts."
+        },
+        "pethMainPseOperStatus": {
+          "oid": "1.3.6.1.2.1.105.1.3.1.1.3",
+          "label": "pethMainPseOperStatus",
+          "syntax": "INTEGER   {",
+          "unit": "",
+          "enums": {
+            "1": "on",
+            "2": "off",
+            "3": "faulty"
+          },
+          "description": "The operational status of the main PSE."
+        },
+        "pethMainPsePower": {
+          "oid": "1.3.6.1.2.1.105.1.3.1.1.2",
+          "label": "pethMainPsePower",
+          "syntax": "Gauge32  (1..65535)",
+          "unit": "Watts",
+          "enums": {},
+          "description": "The nominal power of the PSE expressed in Watts."
+        },
+        "pethMainPseUsageThreshold": {
+          "oid": "1.3.6.1.2.1.105.1.3.1.1.5",
+          "label": "设备功率预警比例",
+          "syntax": "Integer32",
+          "unit": "%",
+          "enums": {},
+          "description": "设备功率预警比例"
+        }
+      }
+    },
+    {
+      "key": "dot3adAggPortEntry",
+      "label": "链路聚合",
+      "module": "IEEE8023-LAG-MIB",
+      "profile": "all",
+      "scalar": false,
+      "fields": {
+        "dot3adAggPortAttachedAggID": {
+          "oid": "1.2.840.10006.300.43.1.2.1.1.13",
+          "label": "所属聚合接口索引",
+          "syntax": "InterfaceIndex",
+          "unit": "",
+          "enums": {},
+          "description": "The identifier value of the Aggregator that this Aggregation Port is currently attached to. Zero indicates that the Aggregation Port is not currently attached to an Aggregator. This value is read-only."
+        },
+        "dot3adAggPortActorOperState": {
+          "oid": "1.2.840.10006.300.43.1.2.1.1.21",
+          "label": "本端聚合状态位",
+          "syntax": "LacpState",
+          "unit": "",
+          "enums": {},
+          "description": "A string of 8 bits, corresponding to the current operational values of Actor_State as transmitted by the Actor in LACPDUs. The bit allocations are as defined in Figure 6-9. This attribute value is read-only."
+        },
+        "dot3adAggPortPartnerOperState": {
+          "oid": "1.2.840.10006.300.43.1.2.1.1.23",
+          "label": "对端聚合状态位",
+          "syntax": "LacpState",
+          "unit": "",
+          "enums": {},
+          "description": "A string of 8 bits, corresponding to the current values of Actor_State in the most recently received LACPDU transmitted by the protocol Partner. The bit allocations are as defined in Figure 6-9. In the absence of an active protocol Partner, this value reflects the manually configured value aAggPortPartnerAdminState. This attribute value is read-only."
+        }
+      }
+    },
+    {
+      "key": "dot3StatsEntry",
+      "label": "以太网细分错误",
+      "module": "EtherLike-MIB",
+      "profile": "all",
+      "scalar": false,
+      "fields": {
+        "dot3StatsFCSErrors": {
+          "oid": "1.3.6.1.2.1.10.7.2.1.3",
+          "label": "累计 FCS 错误",
+          "syntax": "Counter32",
+          "unit": "",
+          "enums": {},
+          "description": "A count of frames received on a particular interface that are an integral number of octets in length but do not pass the FCS check. This count does not include frames received with frame-too-long or frame-too-short error. The count represented by an instance of this object is incremented when the frameCheckError status is returned by the MAC service to the LLC (or other MAC user). Received frames for which multiple error conditions pertain are, according to the conventions of IEEE 802.3 Layer Management, counted exclusively according to the error status presented to the LLC. Note: Coding errors detected by the physical layer for speeds above 10 Mb/s will cause the frame to fail the FCS check. For interfaces operating at 10 Gb/s, this counter can roll over in less than 5 minutes if it is incrementing at its maximum rate. Since that amount of time could be less than a management station's poll cycle time, in order to avoid a loss of information, a management station is advised to poll the dot3HCStatsFCSErrors object for 10 Gb/s or faster interfaces. Discontinuities in the value of this counter can occur at re-initialization of the management system, and at other times as indicated by the value of ifCounterDiscontinuityTime."
+        },
+        "dot3StatsAlignmentErrors": {
+          "oid": "1.3.6.1.2.1.10.7.2.1.2",
+          "label": "累计对齐错误",
+          "syntax": "Counter32",
+          "unit": "",
+          "enums": {},
+          "description": "A count of frames received on a particular interface that are not an integral number of octets in length and do not pass the FCS check. The count represented by an instance of this object is incremented when the alignmentError status is returned by the MAC service to the LLC (or other MAC user). Received frames for which multiple error conditions pertain are, according to the conventions of IEEE 802.3 Layer Management, counted exclusively according to the error status presented to the LLC. This counter does not increment for group encoding schemes greater than 4 bits per group. For interfaces operating at 10 Gb/s, this counter can roll over in less than 5 minutes if it is incrementing at its maximum rate. Since that amount of time could be less than a management station's poll cycle time, in order to avoid a loss of information, a management station is advised to poll the dot3HCStatsAlignmentErrors object for 10 Gb/s or faster interfaces. Discontinuities in the value of this counter can occur at re-initialization of the management system, and at other times as indicated by the value of ifCounterDiscontinuityTime."
+        },
+        "dot3StatsSymbolErrors": {
+          "oid": "1.3.6.1.2.1.10.7.2.1.18",
+          "label": "累计符号错误",
+          "syntax": "Counter32",
+          "unit": "",
+          "enums": {},
+          "description": "For an interface operating at 100 Mb/s, the number of times there was an invalid data symbol when a valid carrier was present. For an interface operating in half-duplex mode at 1000 Mb/s, the number of times the receiving media is non-idle (a carrier event) for a period of time equal to or greater than slotTime, and during which there was at least one occurrence of an event that causes the PHY to indicate 'Data reception error' or 'carrier extend error' on the GMII. For an interface operating in full-duplex mode at 1000 Mb/s, the number of times the receiving media is non-idle (a carrier event) for a period of time equal to or greater than minFrameSize, and during which there was at least one occurrence of an event that causes the PHY to indicate 'Data reception error' on the GMII. For an interface operating at 10 Gb/s, the number of times the receiving media is non-idle (a carrier event) for a period of time equal to or greater than minFrameSize, and during which there was at least one occurrence of an event that causes the PHY to indicate 'Receive Error' on the XGMII. The count represented by an instance of this object is incremented at most once per carrier event, even if multiple symbol errors occur during the carrier event. This count does not increment if a collision is present. This counter does not increment when the interface is operating at 10 Mb/s. For interfaces operating at 10 Gb/s, this counter can roll over in less than 5 minutes if it is incrementing at its maximum rate. Since that amount of time could be less than a management station's poll cycle time, in order to avoid a loss of information, a management station is advised to poll the dot3HCStatsSymbolErrors object for 10 Gb/s or faster interfaces. Discontinuities in the value of this counter can occur at re-initialization of the management system, and at other times as indicated by the value of ifCounterDiscontinuityTime."
+        }
+      }
+    },
+    {
+      "key": "hrProcessorEntry",
+      "label": "CPU 与内存",
+      "module": "HOST-RESOURCES-MIB",
+      "profile": "all",
+      "scalar": false,
+      "fields": {
+        "hrProcessorLoad": {
+          "oid": "1.3.6.1.2.1.25.3.3.1.2",
+          "label": "hrProcessorLoad",
+          "syntax": "Integer32 (0..100)",
+          "unit": "",
+          "enums": {},
+          "description": "The average, over the last minute, of the percentage of time that this processor was not idle. Implementations may approximate this one minute smoothing period if necessary."
+        }
+      }
+    },
+    {
+      "key": "hrStorageEntry",
+      "label": "CPU 与内存",
+      "module": "HOST-RESOURCES-MIB",
+      "profile": "all",
+      "scalar": false,
+      "fields": {
+        "hrStorageDescr": {
+          "oid": "1.3.6.1.2.1.25.2.3.1.3",
+          "label": "hrStorageDescr",
+          "syntax": "DisplayString",
+          "unit": "",
+          "enums": {},
+          "description": "A description of the type and instance of the storage described by this entry."
+        },
+        "hrStorageAllocationUnits": {
+          "oid": "1.3.6.1.2.1.25.2.3.1.4",
+          "label": "hrStorageAllocationUnits",
+          "syntax": "Integer32 (1..2147483647)",
+          "unit": "Bytes",
+          "enums": {},
+          "description": "The size, in bytes, of the data objects allocated from this pool. If this entry is monitoring sectors, blocks, buffers, or packets, for example, this number will commonly be greater than one. Otherwise this number will typically be one."
+        },
+        "hrStorageSize": {
+          "oid": "1.3.6.1.2.1.25.2.3.1.5",
+          "label": "hrStorageSize",
+          "syntax": "Integer32 (0..2147483647)",
+          "unit": "",
+          "enums": {},
+          "description": "The size of the storage represented by this entry, in units of hrStorageAllocationUnits. This object is writable to allow remote configuration of the size of the storage area in those cases where such an operation makes sense and is possible on the underlying system. For example, the amount of main memory allocated to a buffer pool might be modified or the amount of disk space allocated to virtual memory might be modified."
+        },
+        "hrStorageUsed": {
+          "oid": "1.3.6.1.2.1.25.2.3.1.6",
+          "label": "hrStorageUsed",
+          "syntax": "Integer32 (0..2147483647)",
+          "unit": "",
+          "enums": {},
+          "description": "The amount of the storage represented by this entry that is allocated, in units of hrStorageAllocationUnits."
+        }
+      }
+    },
+    {
+      "key": "hh3cStackDeviceConfigEntry",
+      "label": "堆叠成员",
+      "module": "HH3C-STACK-MIB",
+      "profile": "h3c",
+      "scalar": false,
+      "fields": {
+        "hh3cStackMemberID": {
+          "oid": "1.3.6.1.4.1.25506.2.91.2.1.1",
+          "label": "hh3cStackMemberID",
+          "syntax": "Integer32",
+          "unit": "",
+          "enums": {},
+          "description": "The member ID of the device in a stack."
+        }
+      }
+    }
+  ]
+}

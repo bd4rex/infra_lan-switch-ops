@@ -1,0 +1,32 @@
+[
+  {
+    "file": "layer3-switch.png",
+    "slide": 72,
+    "source": "../media/image2192.png",
+    "sha256": "8a73b13b38413131a4c95e6be6175d1ad582253c4a6586386ea1896b93b97b37"
+  },
+  {
+    "file": "switch.png",
+    "slide": 108,
+    "source": "../media/image3289.png",
+    "sha256": "e2e2e2b6165011510ff3b266b851e4b6cc5aedc3cb4acec87400dbd8547148b5"
+  },
+  {
+    "file": "router.png",
+    "slide": 95,
+    "source": "../media/image2884.png",
+    "sha256": "5b4227450064b2c4f1ee14bb82ed6b147bab5eb8de379d05634dddaaf94be0af"
+  },
+  {
+    "file": "wireless-controller.png",
+    "slide": 134,
+    "source": "../media/image4090.png",
+    "sha256": "b6ae84035e051d50a8b931ab9f309e1cce8a231526cf701c04e9dc71e33e90df"
+  },
+  {
+    "file": "access-point.png",
+    "slide": 4,
+    "source": "../media/image68.png",
+    "sha256": "eca2242e2320c83e0466b7e625b9328f0684ead6ffb1e690fc68e344e307fefa"
+  }
+]

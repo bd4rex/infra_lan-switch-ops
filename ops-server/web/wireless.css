@@ -1,0 +1,132 @@
+.controller-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+  margin: 20px 0;
+}
+.controller-card {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  padding: 20px;
+}
+.controller-card h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.controller-card p {
+  font-size: 12px;
+  margin: 4px 0;
+}
+.controller-card dl {
+  display: grid;
+  flex-wrap: wrap;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-column: 1/-1;
+  gap: 16px;
+  margin: 12px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.controller-card dt {
+  font-size: 11px;
+  color: var(--muted);
+}
+.controller-card dd {
+  margin: 4px 0 0;
+  font-size: 24px;
+  font-variant-numeric: tabular-nums;
+}
+.wireless-tabs {
+  display: flex;
+  gap: 24px;
+  border-bottom: 1px solid var(--line);
+  margin: 26px 0 20px;
+}
+.wireless-tabs button {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  padding: 9px 4px 12px;
+  color: var(--muted);
+}
+.wireless-tabs button[aria-selected="true"] {
+  border-bottom: 2px solid var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+.wireless-cell-title {
+  font-weight: 600;
+  font-size: 13px;
+}
+.wireless-cell-title small {
+  font-weight: 400;
+}
+.quality-value {
+  font-variant-numeric: tabular-nums;
+}
+.ap-radio {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.ap-radio strong {
+  display: block;
+  font-size: 13px;
+}
+.ap-radio small {
+  font-size: 11px;
+}
+.radio-chip {
+  display: inline-block;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 4px 7px;
+  margin: 5px 5px 0 0;
+  font-size: 12px;
+}
+.ap-clients {
+  max-height: 350px;
+  overflow: auto;
+}
+.ap-series {
+  margin-top: 18px;
+}
+.ap-series .table-wrap {
+  max-height: 250px;
+  overflow: auto;
+}
+#tableBody .link-button {
+  font-weight: 600;
+}
+#coverage td {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.wireless-tabs button:focus-visible {
+  outline-offset: -3px;
+}
+@media (max-width: 760px) {
+  .controller-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .controller-card {
+    padding: 16px;
+  }
+  .controller-card dd {
+    font-size: 22px;
+  }
+  .wireless-tabs {
+    gap: 16px;
+  }
+  .controller-card h2 {
+    font-size: 17px;
+  }
+}
+.controller-card > .badge {
+  align-self: start;
+}
+.page-actions a {
+  font-size: 12px;
+  white-space: nowrap;
+}

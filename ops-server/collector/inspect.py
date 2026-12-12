@@ -17,7 +17,7 @@
 健壮性：flock 防并发；事务 + 原子写 JSON；WAL；auto_vacuum=INCREMENTAL；日志超限截断。
 运行：用户级 crontab 每 10 分钟；SNMP 只读，不写设备。
 """
-import json, os, re, sqlite3, socket, random, time, fcntl, datetime
+import hashlib, json, os, re, sqlite3, socket, random, time, fcntl, datetime
 from concurrent.futures import ThreadPoolExecutor
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -35,6 +35,10 @@ def configured_community():
         with open(os.path.join(BASE, '.snmp-community'), encoding='utf-8') as fh:
             return fh.read().rstrip('\r\n')
     except FileNotFoundError:
+        path = os.path.join(BASE, '..','relations','site','.snmp-community')
+        if os.path.isfile(path):
+            with open(path,encoding='utf-8') as fh:
+                return fh.read().rstrip('\r\n')
         return ''
 
 COMMUNITY = configured_community()
@@ -131,51 +135,79 @@ def get(ip, oid):
         if o == oid: return v
     return None
 
-def walk(ip, base, limit=400, reps=25):
-    out = []; cur = base; bulk = True
-    key = lambda o: tuple(int(x) for x in o.split('.'))
+def read_column(ip, base, limit=400, reps=25):
+    out = []
+    cur = base
+    bulk = True
     while len(out) < limit:
-        r = req(ip, cur, bulk=reps) if bulk else req(ip, cur, advance=True)
-        if r is None:
-            if bulk: bulk = False; continue
-            break
-        if not r: break
-        moved = False
-        for o, v in r:
-            if v is None or not o.startswith(base + '.') or key(o) <= key(cur): return out
-            out.append((o, v)); cur = o; moved = True
-            if len(out) >= limit: return out
-        if not moved: break
-    return out
+        result = req(ip, cur, bulk=reps) if bulk else req(ip, cur, advance=True)
+        if not result:
+            if bulk:
+                bulk = False
+                continue
+            return out, False
+        for oid, value in result:
+            if not oid.startswith(base + '.'):
+                return out, bool(out)
+            if value is None or tuple(map(int, oid.split('.'))) <= tuple(map(int, cur.split('.'))):
+                return out, False
+            out.append((oid, value))
+            cur = oid
+            if len(out) >= limit:
+                return out, False
+    return out, False
 
-# ---------- 采集 ----------
+
+def walk(ip, base, limit=400, reps=25):
+    return read_column(ip, base, limit, reps)[0]
+
+
 def is_platform(dev):
-    """Aruba 2930F 家族：ifInErrors 为平台汇总口径，逐口不可比。"""
-    m = (dev.get('model') or '') + ' ' + (dev.get('n') or '')
-    return '2930f' in m.lower()
+    return '2930f' in ((dev.get('model') or '') + ' ' + (dev.get('n') or '')).lower()
+
+
+def identity(dev):
+    return hashlib.sha256('\0'.join(('registered', dev.get('scope', 'default'), dev['ip'])).encode()).hexdigest()[:22]
+
+
+def unavailable(dev):
+    return dict(n=dev['n'], id=identity(dev), on=0, up_s=None, ports=None, port_up=None,
+                err_in=None, err_out=None, top=[], model=dev.get('model'), role=dev.get('role'),
+                area=dev.get('area'), plat=int(is_platform(dev)), quality='unavailable')
+
 
 def poll(dev):
     ip = dev['ip']
     up = get(ip, '1.3.6.1.2.1.1.3.0')
-    if up is None:
-        return dict(n=dev['n'], on=0, up_s=None, ports=0, port_up=0,
-                    err_in=0, err_out=0, top=[], model=dev.get('model'),
-                    role=dev.get('role'), area=dev.get('area'),
-                    plat=1 if is_platform(dev) else 0)
+    row = unavailable(dev)
+    if not isinstance(up, (int, float)):
+        return row
+    row.update(on=1, up_s=int(up), quality='partial',
+               uptimeAt=datetime.datetime.now().astimezone().isoformat(timespec='seconds'))
     cols = {}
+    complete = {}
     for num, key in (('2', 'p'), ('7', 'a'), ('8', 'o'), ('14', 'i'), ('20', 'e')):
-        for o, v in walk(ip, '1.3.6.1.2.1.2.2.1.' + num):
-            cols.setdefault(o.rsplit('.', 1)[1], {})[key] = v
+        values, complete[key] = read_column(ip, '1.3.6.1.2.1.2.2.1.' + num)
+        for oid, value in values:
+            cols.setdefault(oid.rsplit('.', 1)[1], {})[key] = value
+    if not complete['p']:
+        return row
     ph = {k: v for k, v in cols.items() if v.get('p') and not re.match(
-        r'^(Vlan|Bridge-Aggregation|Route-Aggregation|LoopBack|InLoopBack|NULL|Switch loopback)', v['p'], re.I)}
-    top = sorted(ph.items(), key=lambda kv: -((kv[1].get('i') or 0) + (kv[1].get('e') or 0)))[:3]
-    return dict(n=dev['n'], on=1, up_s=int(up),
-                ports=len(ph), port_up=sum(1 for v in ph.values() if v.get('o') == 1),
-                err_in=sum(int(v.get('i') or 0) for v in ph.values()),
-                err_out=sum(int(v.get('e') or 0) for v in ph.values()),
-                top=[dict(p=v['p'], i=int(v.get('i') or 0), o=int(v.get('e') or 0))
-                     for _, v in top if (v.get('i') or 0) + (v.get('e') or 0) > 0],
-                model=dev.get('model'), role=dev.get('role'), area=dev.get('area'))
+        r'^(Vlan|Bridge-Aggregation|Route-Aggregation|LoopBack|InLoopBack|Register-Tunnel|NULL|Switch loopback)', v['p'], re.I)}
+    if not ph:
+        return row
+    row['ports'] = len(ph)
+    row['portSet'] = hashlib.sha256(json.dumps(sorted((k,v['p']) for k,v in ph.items())).encode()).hexdigest()[:20]
+    for field, key in [('port_up','o'), ('err_in','i'), ('err_out','e')]:
+        if complete[key] and all(type(v.get(key)) is int and v[key] >= 0 for v in ph.values()):
+            row[field] = sum(v[key] == 1 if key == 'o' else v[key] for v in ph.values())
+    if row['err_in'] is not None and row['err_out'] is not None:
+        top = sorted(ph.values(), key=lambda v: -(v['i'] + v['e']))[:3]
+        row['top'] = [dict(p=v['p'], i=v['i'], o=v['e']) for v in top if v['i']+v['e']]
+        if row['port_up'] is not None:
+            row['quality'] = 'complete'
+    return row
+
 
 # ---------- 数据库 ----------
 SCHEMA = """
@@ -205,6 +237,11 @@ def db_open():
     except sqlite3.Error:
         pass
     cur.executescript(SCHEMA)
+    fields={r[1] for r in con.execute("PRAGMA table_info(metrics)")}
+    for col in ("device_id","port_set","quality","uptime_at"):
+        if col not in fields:
+            con.execute("ALTER TABLE metrics ADD COLUMN "+col+" TEXT")
+    con.execute("CREATE UNIQUE INDEX IF NOT EXISTS one_metric ON metrics(snap_id,n)")
     con.commit()
     return con
 
@@ -216,15 +253,15 @@ def db_insert_snapshot(con, snap, rel):
         (snap['ts'], rel.split('/')[1], rel, c['total'], c['online'], c['offline'],
          c['ports'], c['port_up'], c['err_in'], c['err_out'], snap.get('elapsed')))
     sid = cur.lastrowid
-    if not sid:  # 已存在（回填重复）
+    if cur.rowcount == 0:
         sid = con.execute('SELECT id FROM snapshots WHERE ts=?', (snap['ts'],)).fetchone()[0]
         return sid, False
     con.executemany(
-        'INSERT INTO metrics(snap_id,n,model,role,area,alive,up_s,ports,port_up,err_in,err_out,top)'
-        ' VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+        'INSERT INTO metrics(snap_id,n,model,role,area,alive,up_s,ports,port_up,err_in,err_out,top,device_id,port_set,quality,uptime_at)'
+        ' VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
         [(sid, d['n'], d.get('model'), d.get('role'), d.get('area'), d['on'],
           d.get('up_s'), d['ports'], d['port_up'], d['err_in'], d['err_out'],
-          json.dumps(d.get('top') or [], ensure_ascii=False)) for d in snap['devices']])
+          json.dumps(d.get('top') or [], ensure_ascii=False),d.get('id'),d.get('portSet'),d.get('quality'),d.get('uptimeAt')) for d in snap['devices']])
     return sid, True
 
 def db_prev_metrics(con, sid):
@@ -234,32 +271,68 @@ def db_prev_metrics(con, sid):
     pid = row[0]
     ts = con.execute('SELECT ts FROM snapshots WHERE id=?', (pid,)).fetchone()[0]
     m = {}
-    for r in con.execute('SELECT n,alive,up_s,ports,port_up,err_in,err_out FROM metrics WHERE snap_id=?', (pid,)):
-        m[r[0]] = dict(on=r[1], up_s=r[2], ports=r[3], port_up=r[4], err_in=r[5], err_out=r[6])
+    for r in con.execute('SELECT n,alive,up_s,ports,port_up,err_in,err_out,device_id,port_set,quality,uptime_at FROM metrics WHERE snap_id=?', (pid,)):
+        m[r[0]] = dict(on=r[1], up_s=r[2], ports=r[3], port_up=r[4], err_in=r[5], err_out=r[6],id=r[7],portSet=r[8],quality=r[9],uptimeAt=r[10])
     return m, ts
 
-def db_events(con, sid, ts, devices, prev):
+def interval_seconds(a, b):
+    try:
+        return (datetime.datetime.fromisoformat(b)-datetime.datetime.fromisoformat(a)).total_seconds()
+    except (TypeError, ValueError):
+        return None
+
+def adjacent(a, b):
+    return 0 < (interval_seconds(a, b) or 0) <= 900
+
+
+def same_ports(a, b):
+    return (a.get('id') == b.get('id') and a.get('portSet') == b.get('portSet')
+            and a.get('ports') == b.get('ports') and (b.get('ports') or 0) > 0)
+
+
+def observations(a, b, snapshot_seconds=None):
+    if not a or a.get('id') != b.get('id'):
+        return []
+    if not b['on']:
+        return [('离线','')] if a['on'] else []
+    if not a['on']:
+        return [('恢复应答','本轮重新建立计数基线')]
+    if a.get('up_s') is None or b.get('up_s') is None:
+        return []
+    # A second reboot shortly after the previous one can increase sysUpTime.
+    # Use the GET times, not the end of a variable-length whole-site walk.
+    elapsed = interval_seconds(a.get('uptimeAt'), b.get('uptimeAt'))
+    if elapsed is not None and not 0 < elapsed <= 900:
+        return []
+    if (b['up_s'] < a['up_s'] or
+            (elapsed is not None and b['up_s'] - a['up_s'] + 5 < elapsed) or
+            (elapsed is None and snapshot_seconds is not None and b['up_s'] + 5 < snapshot_seconds)):
+        return [('重启', '启动时长 %d → %d 秒' % (a['up_s'], b['up_s']))]
+    if not same_ports(a,b):
+        return []
+    rows=[]
+    if all(isinstance(r.get(k),int) for r in (a,b) for k in ('err_in','err_out')):
+        di,do = b['err_in']-a['err_in'],b['err_out']-a['err_out']
+        plat = b.get('plat') or is_platform(b)
+        if min(di,do)<0:
+            if not plat:
+                rows.append(('计数回落','计数器可能清零或回绕，本区间不计算错误增量'))
+        elif di or do:
+            rows.append(('平台计数' if plat else '新增错误', '入 +%d / 出 +%d' % (di,do)))
+    if all(isinstance(r.get('port_up'),int) for r in (a,b)) and b['port_up']<a['port_up']:
+        rows.append(('活跃口数下降', 'up %d → %d' % (a['port_up'], b['port_up'])))
+    return rows
+
+
+def db_events(con, sid, ts, devices, prev, prev_ts=None):
     rows = []
-    for b in devices:
-        a = (prev or {}).get(b['n'])
-        if a is None:
-            continue
-        if b['on'] == 0 and a['on']:
-            rows.append((sid, ts, b['n'], '离线', ''))
-        elif b['on']:
-            if b.get('up_s') is not None and a.get('up_s') is not None and b['up_s'] < a['up_s']:
-                rows.append((sid, ts, b['n'], '重启', '启动时长 %d → %d 秒' % (a['up_s'], b['up_s'])))
-            din, dout = b['err_in'] - a['err_in'], b['err_out'] - a['err_out']
-            plat = b.get('plat') or ('2930f' in ((b.get('model') or '') + (b.get('n') or '')).lower())
-            if din > 0 or dout > 0:
-                if plat:
-                    rows.append((sid, ts, b['n'], '平台计数', '口径汇总 入 +%d / 出 +%d（不列为故障信号）' % (din, dout)))
-                else:
-                    rows.append((sid, ts, b['n'], '新增错误', '入 +%d / 出 +%d' % (din, dout)))
-            if b['port_up'] < a['port_up']:
-                rows.append((sid, ts, b['n'], '端口down', 'up %d → %d' % (a['port_up'], b['port_up'])))
-            if (din < 0 or dout < 0) and not plat:
-                rows.append((sid, ts, b['n'], '计数回落', '可能清零或回绕'))
+    if prev_ts is None:
+        rec = con.execute('SELECT ts FROM snapshots WHERE id<? ORDER BY id DESC LIMIT 1',(sid,)).fetchone()
+        prev_ts = rec[0] if rec else None
+    seconds = interval_seconds(prev_ts, ts)
+    if seconds is not None and 0 < seconds <= 900:
+        for b in devices:
+            rows.extend((sid,ts,b['n'],kind,detail) for kind,detail in observations((prev or {}).get(b['n']),b,seconds))
     if rows:
         con.executemany('INSERT INTO events(snap_id,ts,device,type,detail) VALUES (?,?,?,?,?)', rows)
     return rows
@@ -340,9 +413,13 @@ def export_rollup(con):
 def export_events(con):
     rows = con.execute('SELECT snap_id,ts,device,type,detail FROM events ORDER BY id DESC LIMIT ?',
                        (EVENTS_EXPORT,)).fetchall()
-    keys = set((r[0], r[2], r[3]) for r in rows)
+    keys = {(r[0], r[2], r[3]):r[1] for r in rows}
+    prior = {}
+    if rows:
+        ids = [r[0] for r in con.execute("SELECT id FROM snapshots WHERE id>=? ORDER BY id", (min(row[0] for row in rows),))]
+        prior = dict(zip(ids[1:],ids))
     evs = [dict(sid=r[0], t=r[1], n=r[2], type=r[3], d=r[4],
-                persist=((r[0] - 1, r[2], r[3]) in keys)) for r in rows]
+                persist=(r[3] in ('新增错误','活跃口数下降') and adjacent(keys.get((prior.get(r[0]), r[2], r[3])), r[1]))) for r in rows]
     obj = dict(generated=datetime.datetime.now().astimezone().isoformat(timespec='seconds'),
                count=len(evs), events=evs)
     atomic_json(os.path.join(DATA, 'events.json'), obj)
@@ -376,7 +453,8 @@ def backfill(con):
     loaded = []
     for rel in files:
         try:
-            snap = json.load(open(os.path.join(DATA, rel), encoding='utf-8'))
+            with open(os.path.join(DATA,rel),encoding='utf-8') as fh:
+                snap=json.load(fh)
         except Exception:
             continue
         loaded.append((snap.get('ts') or '', rel, snap))
@@ -414,7 +492,10 @@ def main():
         print('BUSY: 上一次巡检尚未结束，跳过本轮')
         return
     try:
-        devs = json.load(open(TARGETS, encoding='utf-8'))
+        with open(TARGETS,encoding='utf-8') as fh:
+            devs=json.load(fh)
+        if len({d['n'] for d in devs})!=len(devs):
+            raise ValueError("基础巡检要求唯一设备显示名")
         t0 = time.time()
         res = [None] * len(devs)
         with ThreadPoolExecutor(12) as ex:
@@ -422,19 +503,16 @@ def main():
             for f, i in futs.items():
                 try: res[i] = f.result()
                 except Exception:
-                    res[i] = dict(n=devs[i]['n'], on=0, up_s=None, ports=0, port_up=0,
-                                  err_in=0, err_out=0, top=[], model=devs[i].get('model'),
-                                  role=devs[i].get('role'), area=devs[i].get('area'),
-                                  plat=1 if is_platform(devs[i]) else 0)
+                    res[i] = unavailable(devs[i])
         online = sum(1 for r in res if r['on'])
         now = datetime.datetime.now().astimezone()
         snap = dict(ts=now.isoformat(timespec='seconds'),
                     elapsed=round(time.time() - t0, 1),
-                    counts=dict(total=len(res), online=online, offline=len(res) - online,
-                                ports=sum(r['ports'] for r in res),
-                                port_up=sum(r['port_up'] for r in res),
-                                err_in=sum(r['err_in'] for r in res),
-                                err_out=sum(r['err_out'] for r in res)),
+                    counts=dict(total=len(res), online=online, offline=len(res) - online, partial=sum(r["quality"]=="partial" for r in res),
+                                ports=sum(r['ports'] or 0 for r in res),
+                                port_up=sum(r['port_up'] or 0 for r in res),
+                                err_in=sum(r['err_in'] or 0 for r in res),
+                                err_out=sum(r['err_out'] or 0 for r in res)),
                     devices=res)
         day = now.strftime('%Y%m%d')
         ddir = os.path.join(HIST, day)
@@ -469,7 +547,8 @@ def main():
             reason = '在线设备 %d 低于阈值' % online
         prev_fail = 0
         try:
-            prev_fail = json.load(open(os.path.join(DATA, 'health.json'), encoding='utf-8')).get('fail', 0)
+            with open(os.path.join(DATA,'health.json'),encoding='utf-8') as fh:
+                prev_fail=json.load(fh).get('fail',0)
         except Exception:
             pass
         fail = 0 if ok else prev_fail + 1
