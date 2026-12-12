@@ -10,6 +10,18 @@
     age(at, now) >= -1 && age(at, now) <= minutes;
   const platform = (d) =>
     !!d && (d.is_platform === true || /2930f/i.test(d.model || ""));
+  function comparable(a, b) {
+    return (
+      a &&
+      b &&
+      a.id === b.id &&
+      a.portSet === b.portSet &&
+      a.ports === b.ports &&
+      a.ports !== null &&
+      finite(a.up_s) &&
+      finite(b.up_s)
+    );
+  }
   function delta(a, b, key) {
     if (
       !a ||
@@ -20,13 +32,21 @@
       !finite(b[key])
     )
       return null;
-    if (finite(a.up_s) && finite(b.up_s) && b.up_s < a.up_s) return null;
+    if (!comparable(a, b) || b.up_s < a.up_s) return null;
+    if (
+      ["err_in", "err_out"].includes(key) &&
+      ["err_in", "err_out"].some(
+        (k) => !finite(a[k]) || !finite(b[k]) || b[k] < a[k],
+      )
+    )
+      return null;
     const n = b[key] - a[key];
     return n < 0 ? null : n;
   }
   function changes(a, b) {
     if (!a || !b || a.on !== 1 || b.on !== 1) return [];
     if (finite(a.up_s) && finite(b.up_s) && b.up_s < a.up_s) return ["restart"];
+    if (!comparable(a, b)) return [];
     const list = [];
     if (
       !platform(b) &&
@@ -45,7 +65,7 @@
   }
   function contiguous(a, b) {
     const minutes = (Date.parse(b?.ts) - Date.parse(a?.ts)) / 60000;
-    return Number.isFinite(minutes) && minutes > 0 && minutes <= 25;
+    return Number.isFinite(minutes) && minutes > 0 && minutes <= 15;
   }
   function state(b, a, old, snapshot, previous, earlier, now) {
     const make = (key, label, rank, tone, reasons = []) => ({
@@ -61,6 +81,8 @@
     if (!a || !contiguous(previous, snapshot))
       return make("online", "在线 · 待比较", 0, "good");
     if (a.on === 0) return make("recovered", "恢复应答", 2, "info");
+    if (!comparable(a, b) || b.quality === "partial" || a.quality === "partial")
+      return make("online", "在线 · 待比较", 0, "info");
     const list = changes(a, b);
     const before = contiguous(earlier, previous) ? changes(old, a) : [];
     const persistent = list.some(
@@ -186,7 +208,32 @@
     for (const k of devices.values()) out.set(k, out.get(k) + 1);
     return out;
   }
+  // Live status is re-evaluated every minute, even when the feed version did not change.
+  const feedCache = new Map();
+  async function request(path) {
+    const r = await fetch(path, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(18000),
+    });
+    if (!r.ok) throw Error("HTTP " + r.status);
+    return r.json();
+  }
+  async function feeds() {
+    let versions = {};
+    try {
+      versions = await request("api/versions");
+    } catch {}
+    return async (path) => {
+      const key = versions[path],
+        cached = feedCache.get(path);
+      if (key && cached?.key === key) return cached.value;
+      const value = await request(path);
+      if (key) feedCache.set(path, { key, value });
+      return value;
+    };
+  }
   const api = {
+    feeds,
     radioLoads,
     duration,
     locationState,

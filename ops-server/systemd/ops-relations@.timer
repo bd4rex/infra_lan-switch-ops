@@ -1,8 +1,7 @@
 [Unit]
 Description=Staggered network relationship discovery (%i)
 [Timer]
-OnCalendar=*-*-* *:04,34:00
-OnActiveSec=25s
+OnCalendar=*-*-* *:05,35:45
 AccuracySec=1s
 Persistent=false
 Unit=ops-relations@%i.service

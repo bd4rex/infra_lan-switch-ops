@@ -540,8 +540,9 @@
       wireless: "data/wireless.json",
     };
     try {
+      const readFeed = await M.feeds();
       const pairs = Object.entries(files),
-        r = await Promise.allSettled(pairs.map(([, p]) => json(p)));
+        r = await Promise.allSettled(pairs.map(([, p]) => readFeed(p)));
       vm.errors = [];
       let success = 0;
       for (let i = 0; i < pairs.length; i++) {
@@ -563,7 +564,10 @@
         )
       ) {
         try {
-          vm.records = (await json(vm.providers.detailPath)).records || [];
+          if (vm.detailPath !== vm.providers.detailPath) {
+            vm.records = (await json(vm.providers.detailPath)).records || [];
+            vm.detailPath = vm.providers.detailPath;
+          }
         } catch {
           vm.errors.push("records");
         }

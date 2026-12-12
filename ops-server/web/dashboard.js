@@ -93,6 +93,10 @@ function rows() {
 }
 function reason(r) {
   if (r.st.key === "unknown") return "保留上次采样，请先核对采集";
+  if (r.st.key === "online")
+    return r.b.quality === "partial"
+      ? "端口读表不完整，待取得可比样本"
+      : "等待同范围的相邻有效样本";
   if (r.st.key === "offline") return "本轮未获得设备应答";
   if (r.st.key === "recovered") return "上轮不可达，本轮恢复应答";
   return (
@@ -153,18 +157,19 @@ async function refresh() {
   $("refresh").disabled = true;
   $("refreshStatus").textContent = "正在更新…";
   try {
+    const readFeed = await M.feeds();
     const paths = {
         index: "data/index.json",
         events: "data/events.json",
         health: "data/health.json",
         rollup: "data/rollup.json",
         relations: "data/relations/other-devices.json",
-        telemetry: "data/telemetry.json",
+        telemetry: "api/summary",
         wireless: "data/wireless.json",
         saved: "api/topology",
       },
       entries = Object.entries(paths),
-      results = await Promise.allSettled(entries.map(([, p]) => json(p))),
+      results = await Promise.allSettled(entries.map(([, p]) => readFeed(p))),
       d = {};
     entries.forEach(([k], i) => {
       vm.optional[k] = results[i].status !== "fulfilled";
@@ -172,7 +177,14 @@ async function refresh() {
     });
     if (!d.index?.snapshots?.length) throw Error("暂未取得有效快照索引");
     d.index.snapshots.sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts));
-    const samples = await Promise.all(d.index.snapshots.slice(-3).map(snap));
+    const samples = await Promise.all(
+      d.index.snapshots
+        .slice(-3)
+        .map((row, i, rows) =>
+          i === rows.length - 1 ? snap(row) : snap(row).catch(() => null),
+        ),
+    );
+    const gap = samples.some((x) => !x);
     vm.index = d.index;
     vm.current = samples.at(-1);
     vm.previous = samples.at(-2) || null;
@@ -193,13 +205,14 @@ async function refresh() {
       d.health?.ok === 0 &&
       (M.fresh(d.health.ts) || d.health.ts === vm.current.ts);
     notice(
-      (alarm
-        ? "基础巡检告警 · " +
-          (d.health.reason || "在线设备低于阈值") +
-          " · 连续 " +
-          (d.health.fail || 1) +
-          " 轮。 "
-        : "") +
+      (gap ? "历史快照缺失，暂停缺口区间比较。 " : "") +
+        (alarm
+          ? "基础巡检告警 · " +
+            (d.health.reason || "在线设备低于阈值") +
+            " · 连续 " +
+            (d.health.fail || 1) +
+            " 轮。 "
+          : "") +
         (missing.length
           ? "部分来源未取得：" +
             missing
@@ -730,7 +743,7 @@ function healthSummary(d, current = true) {
   return `<dl class="meta-grid"><div><dt>CPU（实体中最高值）</dt><dd>${cpu}</dd></div><div><dt>内存使用率</dt><dd>${mem}</dd></div><div><dt>设备温度（已取得最高值）</dt><dd>${temps.length ? Math.max(...temps) + " °C" : "未取得，请查看各传感器原值"}</dd></div><div><dt>${current ? "本轮" : "上次"}健康提示</dt><dd>${d.alerts?.length ? d.alerts.map((a) => esc(a.value) + " · " + esc(a.index)).join("<br>") : "暂无已解析的异常提示；缺测项另列"}</dd></div></dl>`;
 }
 let portRequest = 0;
-async function inspectPort(device, port) {
+async function inspectPort(device, port, seriesKey) {
   const request = ++portRequest;
   if (!port) return;
   const host = $("portInspector");
@@ -765,9 +778,9 @@ async function inspectPort(device, port) {
   try {
     const r = await fetch(
       "api/series?device=" +
-        encodeURIComponent(device) +
+        encodeURIComponent(seriesKey || device) +
         "&port=" +
-        encodeURIComponent(port.name) +
+        encodeURIComponent(port.seriesKey || port.name) +
         "&hours=24",
     );
     if (!r.ok) throw Error();
@@ -782,6 +795,9 @@ async function inspectPort(device, port) {
     $("portHistoryStatus").textContent = d.points.length
       ? d.points.length + " 个真实采样点；无效区间保持断开。"
       : "尚无历史，后续采样将持续保存。";
+    if (d.legacyPoints?.length)
+      $("portHistoryStatus").textContent +=
+        " 另有 " + d.legacyPoints.length + " 个升级前样本，已隔离保存。";
   } catch {
     if (
       request === portRequest &&
@@ -791,13 +807,25 @@ async function inspectPort(device, port) {
       $("portHistoryStatus").textContent = "历史暂未取得。";
   }
 }
-function openDevice(name, show = true) {
+let drawerRequest = 0;
+async function openDevice(name, show = true) {
   const r = rows().find((x) => x.b.n === name);
   if (!r) return;
   portRequest++;
   vm.drawer = name;
-  const d = (vm.telemetry?.devices || []).find((x) => x.name === name),
-    b = r.b,
+  const token = ++drawerRequest;
+  let d = (vm.telemetry?.devices || []).find((x) =>
+    r.b.id ? x.id === r.b.id : x.name === name,
+  );
+  if (d?.summaryOnly) {
+    try {
+      d = await json("api/device?id=" + encodeURIComponent(d.id));
+    } catch {
+      d = null;
+    }
+    if (token !== drawerRequest || vm.drawer !== name) return;
+  }
+  const b = r.b,
     n = r.node,
     detailedNow =
       d && !vm.optional.telemetry && !d.retained && M.fresh(d.seenAt, 20),
@@ -847,7 +875,7 @@ function openDevice(name, show = true) {
         )
         .map(
           (p) =>
-            `<tr><td class="mono"><button class="link-button" data-port="${esc(p.name)}">${esc(p.name)}</button><small>${esc(p.alias)}</small></td><td>${!detailedNow ? badge("状态待核", "warning") : badge(p.oper === 1 ? "连接" : p.oper === 2 ? "断开" : "未知", p.oper === 1 ? "good" : "muted")}<small>${num(p.speedMbps)} Mbps · ${p.admin === 1 ? "已启用" : p.admin === 2 ? "已禁用" : "启用状态未知"}</small></td><td class="mono">${detailedNow ? rate(p.rxBps) : "—"}<small>TX ${detailedNow ? rate(p.txBps) : "—"}</small></td><td>${num(p.deltaInErrors)} / ${num(p.deltaOutErrors)}<small>丢弃 ${num(p.deltaInDiscards)} / ${num(p.deltaOutDiscards)} · ${esc(p.rateReason || "")}</small></td></tr>`,
+            `<tr><td class="mono"><button class="link-button" data-port="${esc(p.index)}">${esc(p.name)}</button><small>${esc(p.alias)}</small></td><td>${!detailedNow ? badge("状态待核", "warning") : badge(p.oper === 1 ? "连接" : p.oper === 2 ? "断开" : "未知", p.oper === 1 ? "good" : "muted")}<small>${num(p.speedMbps)} Mbps · ${p.admin === 1 ? "已启用" : p.admin === 2 ? "已禁用" : "启用状态未知"}</small></td><td class="mono">${detailedNow ? rate(p.rxBps) : "—"}<small>TX ${detailedNow ? rate(p.txBps) : "—"}</small></td><td>${num(p.deltaInErrors)} / ${num(p.deltaOutErrors)}<small>丢弃 ${num(p.deltaInDiscards)} / ${num(p.deltaOutDiscards)} · ${esc(p.rateReason || "")}</small></td></tr>`,
         )
         .join("") ||
       '<tr><td colspan="4" class="empty">没有符合条件的有效端口样本。</td></tr>';
@@ -857,7 +885,8 @@ function openDevice(name, show = true) {
     if (button)
       void inspectPort(
         name,
-        ports.find((p) => p.name === button.dataset.port),
+        ports.find((p) => p.index === button.dataset.port),
+        d.seriesKey,
       );
   };
   $("portQuery").oninput = drawPorts;

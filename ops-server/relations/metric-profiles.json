@@ -734,6 +734,23 @@
       }
     },
     {
+      "key": "hh3cDot11RadioRxStatis64Entry",
+      "label": "射频接收字节（64 位）",
+      "module": "HH3C-DOT11-APMT-MIB",
+      "profile": "h3c-ac",
+      "scalar": false,
+      "fields": {
+        "hh3cDot11Rx64FrameBytes": {
+          "oid": "1.3.6.1.4.1.25506.2.75.2.2.30.1.9",
+          "label": "hh3cDot11Rx64FrameBytes",
+          "syntax": "Counter64",
+          "unit": "bytes",
+          "enums": {},
+          "description": "Radio frame octets indexed by AP ID and radio ID."
+        }
+      }
+    },
+    {
       "key": "hh3cDot11APRxStatisEntry",
       "label": "hh3cDot11APRxStatisEntry",
       "module": "HH3C-DOT11-APMT-MIB",
@@ -787,6 +804,23 @@
           "unit": "",
           "enums": {},
           "description": "Represents the average signal noise rate of this radio."
+        }
+      }
+    },
+    {
+      "key": "hh3cDot11RadioTxStatis64Entry",
+      "label": "射频发送字节（64 位）",
+      "module": "HH3C-DOT11-APMT-MIB",
+      "profile": "h3c-ac",
+      "scalar": false,
+      "fields": {
+        "hh3cDot11Tx64FrameBytes": {
+          "oid": "1.3.6.1.4.1.25506.2.75.2.2.31.1.13",
+          "label": "hh3cDot11Tx64FrameBytes",
+          "syntax": "Counter64",
+          "unit": "bytes",
+          "enums": {},
+          "description": "Radio frame octets indexed by AP ID and radio ID."
         }
       }
     },
@@ -1067,6 +1101,7 @@
             "31": "sfpRecvError",
             "32": "sfpSendError",
             "33": "sfpBothError",
+            "41": "fanError",
             "51": "psuError",
             "61": "rpsError",
             "71": "moduleFaulty",

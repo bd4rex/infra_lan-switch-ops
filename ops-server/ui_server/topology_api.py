@@ -7,6 +7,7 @@ import hashlib
 import hmac
 import json
 import math
+from contextlib import closing
 import os
 import tempfile
 import threading
@@ -18,6 +19,73 @@ LOCK = threading.Lock()
 ROOT = Path(os.environ.get('OPS_TOPOLOGY_DIR', '/srv/ops-dashboard/topology'))
 KEY_FILE = Path(os.environ.get('OPS_TOPOLOGY_KEY', '/srv/ops-dashboard/relations/site/topology-edit.key'))
 METRICS_DB = Path(os.environ.get('OPS_METRICS_DB', '/srv/ops-dashboard/relations/metrics-state/metrics.sqlite3'))
+
+
+DATA = Path(os.environ.get('OPS_DATA_DIR','/srv/ops-dashboard/data'))
+FEEDS = ('index','events','health','rollup','telemetry','wireless','relations/other-devices',
+         'relations/provider-evidence','relations/endpoint-search','relations/campaign-summary')
+_CACHE = {}
+_CACHE_LOCK = threading.Lock()
+
+
+def version(path):
+    try:
+        st = path.stat()
+        return '%x-%x-%x' % (st.st_ino,st.st_mtime_ns,st.st_size)
+    except FileNotFoundError:
+        return None
+
+
+def versions():
+    result={'data/'+key+'.json':version(DATA/(key+'.json')) for key in FEEDS}
+    result['api/topology']=version(ROOT/'current.json')
+    result['api/summary']=result['data/telemetry.json']
+    return result
+
+
+def telemetry(ident=None):
+    path=DATA/'telemetry.json'
+    with _CACHE_LOCK:
+        tag=version(path)
+        if not tag:
+            raise FileNotFoundError(path)
+        if _CACHE.get('version')!=tag:
+            data=json.loads(path.read_text(encoding='utf-8'))
+            devices={d['id']:d for d in data['devices']}
+            summary=[]
+            for d in devices.values():
+                item={k:v for k,v in d.items() if k not in ('tables','interfaces')}
+                item['summaryOnly']=True
+                cols=('index','name','alias','speedMbps','oper','rxBps','txBps','deltaInErrors','deltaOutErrors','seriesKey')
+                item['interfaces']={'rows':[{k:p[k] for k in cols if k in p} for p in d.get('interfaces',{}).get('rows',[])]}
+                item['tables']={'dot3adAggPortEntry':{'rows':[
+                    {'index':r['index'],'values':{'dot3adAggPortAttachedAggID':r['values'].get('dot3adAggPortAttachedAggID')}}
+                    for r in d.get('tables',{}).get('dot3adAggPortEntry',{}).get('rows',[])]}}
+                summary.append(item)
+            _CACHE.update(version=tag,devices=devices,summary=dict(data,devices=summary))
+        return _CACHE['summary'] if ident is None else _CACHE['devices'].get(ident)
+
+
+def query_series(con,kind,device,port,hours):
+    con.row_factory=sqlite3.Row
+    cutoff=int(time.time())-hours*3600
+    if kind=='port':
+        sql='SELECT at,rx,tx,errors_in,errors_out,discards_in,discards_out FROM ports WHERE device=? AND port=? AND at>=? ORDER BY at DESC LIMIT 1000'
+    else:
+        sql='SELECT at,online,clients,rx,tx FROM aps WHERE controller=? AND ap=? AND at>=? ORDER BY at DESC LIMIT 1000'
+    def samples(key,label):
+        return [dict(r) for r in con.execute(sql,(key,label,cutoff))][::-1]
+    response={'hours':hours,'limit':1000}
+    if con.execute("SELECT 1 FROM sqlite_master WHERE name='series_labels'").fetchone():
+        label=con.execute('SELECT name,label FROM series_labels WHERE kind=? AND device=? AND port=?',(kind,device,port)).fetchone()
+        if label:
+            old=samples(*label)
+            if old:
+                # Pre-upgrade identities were not verified. Never draw through that boundary.
+                response['legacyPoints']=old
+                response['legacyReason']='升级前按名称保存，未核对设备和接口身份，单独留存'
+    response['points']=samples(device,port)
+    return response
 
 
 def validate(value):
@@ -130,6 +198,15 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
+        if self.path=='/api/versions':
+            return self.reply(200,versions())
+        if self.path=='/api/summary' or self.path.startswith('/api/device?'):
+            ident=None if self.path=='/api/summary' else parse_qs(urlparse(self.path).query).get('id',[''])[0]
+            try:
+                item=telemetry(ident)
+            except (OSError,ValueError,KeyError,TypeError):
+                return self.reply(503,{'error':'详细采样暂不可用'})
+            return self.reply(200,item) if item else self.reply(404,{'error':'未找到设备'})
         if self.path.startswith('/api/series?'):
             params = parse_qs(urlparse(self.path).query)
             device, port = params.get('device', [''])[0], params.get('port', [''])[0]
@@ -143,16 +220,8 @@ class Handler(BaseHTTPRequestHandler):
             if not METRICS_DB.is_file():
                 return self.reply(200, {'points': [], 'hours': hours})
             try:
-                con = sqlite3.connect('file:' + str(METRICS_DB) + '?mode=ro', uri=True, timeout=3)
-                con.row_factory = sqlite3.Row
-                cutoff = int(time.time()) - hours * 3600
-                if kind == 'port':
-                    cursor = con.execute('SELECT at,rx,tx,errors_in,errors_out,discards_in,discards_out FROM ports WHERE device=? AND port=? AND at>=? ORDER BY at DESC LIMIT 1000', (device, port, cutoff))
-                else:
-                    cursor = con.execute('SELECT at,online,clients,rx,tx FROM aps WHERE controller=? AND ap=? AND at>=? ORDER BY at DESC LIMIT 1000', (device, port, cutoff))
-                points = [dict(r) for r in cursor][::-1]
-                con.close()
-                return self.reply(200, {'points': points, 'hours': hours, 'limit': 1000})
+                with closing(sqlite3.connect(METRICS_DB.resolve().as_uri()+'?mode=ro',uri=True,timeout=3)) as con:
+                    return self.reply(200,query_series(con,kind,device,port,hours))
             except sqlite3.Error:
                 return self.reply(503, {'error': '历史数据库暂不可读'})
         if self.path != '/api/topology':

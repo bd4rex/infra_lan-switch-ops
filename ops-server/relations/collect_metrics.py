@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Detailed metrics on the existing registered targets. All requests are GET / GETBULK."""
 import argparse
+from contextlib import closing, ExitStack
+import hashlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 import fcntl
@@ -58,39 +60,76 @@ def interfaces(reader, previous, uptime):
         p['index'] = str(index[0])
         p['name'] = p.get('name') or p.get('description') or 'ifIndex ' + p['index']
         p['speedMbps'] = p.get('speedMbps') or (p.get('speedBps', 0) / 1e6) or None
-        rows.append(interface_rates(old.get(p['index']), p, seconds, restarted))
+        prev=old.get(p['index'])
+        if prev and (prev.get('name')!=p['name'] or prev.get('type')!=p.get('type')):
+            prev=None
+        rows.append(interface_rates(prev,p,seconds,restarted))
     return {'rows': rows, 'quality': quality, 'status': 'complete' if all(v in ('complete', 'empty-or-unsupported') for v in quality.values()) else 'partial'}, at
 
 
+def hardware_key(device):
+    serials = sorted(row['values']['entPhysicalSerialNum'].strip() for row in
+        device.get('tables',{}).get('entPhysicalEntry',{}).get('rows',[])
+        if row['values'].get('entPhysicalClass') == 3 and row['values'].get('entPhysicalSerialNum'))
+    return hashlib.sha256(json.dumps([device['id'],device.get('model'),serials],
+                                         sort_keys=True).encode()).hexdigest()[:32]
+
+
+def prepare_identity(device, old):
+    device['seriesKey']='d-'+hardware_key(device)
+    if not old or old.get('id')!=device['id'] or old.get('retained') or hardware_key(old)!=hardware_key(device):
+        for p in device['interfaces']['rows']:
+            interface_rates(None,p,None)
+    for p in device['interfaces']['rows']:
+        p['seriesKey']='p-'+hashlib.sha256(json.dumps([p['index'],p['name'],p.get('type')]).encode()).hexdigest()[:24]
+
+
 def history(root, devices, wireless):
-    db = sqlite3.connect(root / 'metrics.sqlite3', timeout=10)
-    db.execute('PRAGMA journal_mode=WAL')
-    db.execute('CREATE TABLE IF NOT EXISTS ports(device TEXT,port TEXT,at INTEGER,rx REAL,tx REAL,errors_in INTEGER,errors_out INTEGER,discards_in INTEGER,discards_out INTEGER,PRIMARY KEY(device,port,at))')
-    db.execute('CREATE TABLE IF NOT EXISTS aps(controller TEXT,ap TEXT,at INTEGER,online INTEGER,clients INTEGER,rx REAL,tx REAL,PRIMARY KEY(controller,ap,at))')
-    with db:
-        for d in devices:
-            if not d.get('seenAt') or d.get('retained'):
-                continue
-            at = int(datetime.fromisoformat(d['seenAt']).timestamp())
-            db.executemany('INSERT OR IGNORE INTO ports VALUES(?,?,?,?,?,?,?,?,?)', [(d['name'], p['name'], at, p.get('rxBps'), p.get('txBps'), p.get('deltaInErrors'), p.get('deltaOutErrors'), p.get('deltaInDiscards'), p.get('deltaOutDiscards')) for p in d.get('interfaces', {}).get('rows', []) if p.get('oper') == 1 or p.get('deltaInErrors') or p.get('deltaOutErrors')])
-        for c in wireless:
-            for ap in c.get('aps', []):
-                if not ap.get('seenAt') or ap.get('retained'):
+    with closing(sqlite3.connect(root / 'metrics.sqlite3', timeout=10)) as db:
+        db.execute('PRAGMA journal_mode=WAL')
+        db.execute('CREATE TABLE IF NOT EXISTS ports(device TEXT,port TEXT,at INTEGER,rx REAL,tx REAL,errors_in INTEGER,errors_out INTEGER,discards_in INTEGER,discards_out INTEGER,PRIMARY KEY(device,port,at))')
+        db.execute('CREATE TABLE IF NOT EXISTS aps(controller TEXT,ap TEXT,at INTEGER,online INTEGER,clients INTEGER,rx REAL,tx REAL,PRIMARY KEY(controller,ap,at))')
+        db.execute('CREATE INDEX IF NOT EXISTS ports_expiry ON ports(at)')
+        db.execute('CREATE INDEX IF NOT EXISTS aps_expiry ON aps(at)')
+        db.execute('CREATE TABLE IF NOT EXISTS series_labels(kind TEXT,device TEXT,port TEXT,name TEXT,label TEXT,last_seen INTEGER,PRIMARY KEY(kind,device,port))')
+        with db:
+            for d in devices:
+                if not d.get('seenAt') or d.get('retained'):
                     continue
-                at = int(datetime.fromisoformat(ap['seenAt']).timestamp())
-                db.execute('INSERT OR IGNORE INTO aps VALUES(?,?,?,?,?,?,?)', (c['name'], ap['id'], at, ap.get('online'), ap.get('clients'), ap.get('rxBps'), ap.get('txBps')))
-        cutoff = int(time.time()) - 30 * 86400
-        db.execute('DELETE FROM ports WHERE at < ?', (cutoff,))
-        db.execute('DELETE FROM aps WHERE at < ?', (cutoff,))
-    db.close()
+                at = int(datetime.fromisoformat(d['seenAt']).timestamp())
+                rows=d.get('interfaces', {}).get('rows', [])
+                db.executemany('INSERT OR IGNORE INTO ports VALUES(?,?,?,?,?,?,?,?,?)', [(d['seriesKey'],p['seriesKey'],at,p.get('rxBps'),p.get('txBps'),p.get('deltaInErrors'),p.get('deltaOutErrors'),p.get('deltaInDiscards'),p.get('deltaOutDiscards')) for p in rows if p.get('oper')==1 or p.get('deltaInErrors') or p.get('deltaOutErrors')])
+                db.executemany('INSERT OR REPLACE INTO series_labels VALUES(?,?,?,?,?,?)',
+                    [('port',d['seriesKey'],p['seriesKey'],d['name'],p['name'],at) for p in rows])
+            for c in wireless:
+                for ap in c.get('aps', []):
+                    if not ap.get('seenAt') or ap.get('retained'):
+                        continue
+                    at = int(datetime.fromisoformat(ap['seenAt']).timestamp())
+                    db.execute('INSERT OR IGNORE INTO aps VALUES(?,?,?,?,?,?,?)', (c['seriesKey'],ap['id'],at,ap.get('online'),ap.get('clients'),ap.get('rxBps'),ap.get('txBps')))
+                    db.execute('INSERT OR REPLACE INTO series_labels VALUES(?,?,?,?,?,?)',('ap',c['seriesKey'],ap['id'],c['name'],ap['id'],at))
+            cutoff = int(time.time()) - 30 * 86400
+            for table in ('ports','aps'):
+                db.execute('DELETE FROM '+table+' WHERE at < ?', (cutoff,))
+            db.execute('DELETE FROM series_labels WHERE last_seen < ?', (cutoff,))
 
 
 def run(config, only=None, output=None, state_dir=None):
     cfg = read(config)
     state = Path(state_dir or HERE / 'metrics-state')
+    normal=Path(cfg['output']).parents[1].resolve()
+    out=Path(output or normal).resolve()
+    state=state.resolve()
+    if only is not None:
+        forbidden=(normal,(HERE/'metrics-state').resolve())
+        if (not only.strip() or not output or not state_dir or out==state or
+            any(p==root or root in p.parents or p in root.parents for root in forbidden for p in (out,state))):
+            raise ValueError('--only requires separate --output and --state-dir outside the live paths')
     state.mkdir(parents=True, exist_ok=True)
-    out = Path(output or Path(cfg['output']).parents[1])
-    with (state / 'run.lock').open('a') as lock:
+    with (state / 'run.lock').open('a') as lock, ExitStack() as scoped:
+        if only:
+            collection = scoped.enter_context((HERE/'collection.lock').open('a'))
+            fcntl.flock(collection, fcntl.LOCK_EX | fcntl.LOCK_NB)
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -99,7 +138,12 @@ def run(config, only=None, output=None, state_dir=None):
         if baseline_locked(Path(cfg['baselineLock'])) or schedule_window(datetime.now()) < 30:
             print('metrics deferred for baseline')
             return
-        end = time.monotonic() + min(400, schedule_window(datetime.now()))
+        clock = datetime.now()
+        budget = min(schedule_window(clock), 325 - ((clock.minute*60+clock.second)%600)) if not only else min(100,schedule_window(clock))
+        if budget < 25:
+            print('metrics deferred for the next scheduled observation')
+            return
+        end = time.monotonic()+budget
         targets = registered(cfg['infraTargets'])
         if only:
             names = set(only.split(','))
@@ -108,10 +152,10 @@ def run(config, only=None, output=None, state_dir=None):
             targets = [d for d in targets if d['n'] in names]
         credential = Path(cfg['credentialFile']).read_text().rstrip('\r\n')
         specs = read(HERE / 'metric-profiles.json')['groups']
-        previous = read(state / 'previous.json', {})
-        old_wireless = {c['name']: c for c in read(out / 'wireless.json', {}).get('controllers', [])}
+        previous = {v['id']:v for v in read(state / 'previous.json', {}).values() if v.get('id')}
+        old_wireless = {c['id']: c for c in read(out / 'wireless.json', {}).get('controllers', []) if c.get('id')}
         def poll(t):
-            old = previous.get(t['n'], {})
+            old = previous.get(managed_id(t), {})
             active, kind = profiles(t)
             result = dict(id=managed_id(t), name=t['n'], address=t['ip'], model=t.get('model'), role=t.get('role'), kind=kind, status='unavailable', attemptedAt=now(), tables={})
             if time.monotonic() >= end or baseline_locked(Path(cfg['baselineLock'])):
@@ -133,18 +177,18 @@ def run(config, only=None, output=None, state_dir=None):
                     result['tables'][spec['key']] = table
                 result['status'] = 'complete' if len(result['tables']) == len(expected) and result['interfaces']['status'] == 'complete' and all(t['status'] in ('complete', 'empty-or-unsupported') for t in result['tables'].values()) else 'partial'
                 result['coverage'] = {'expectedTables': len(expected), 'readTables': len(result['tables'])}
+                prepare_identity(result,old)
                 result['alerts'] = health_alerts(result)
                 return result
             except (ReadError, OSError, ValueError):
                 return dict(old or result, retained=True, status='unavailable', attemptedAt=now())
         # Controllers first: their table windows are longer. Four bounded readers, no target expansion.
-        targets.sort(key=lambda t: (0 if 'ac' in profiles(t)[1] else 1, previous.get(t['n'], {}).get('seenAt') or ''))
+        targets.sort(key=lambda t: (0 if 'ac' in profiles(t)[1] else 1, previous.get(managed_id(t), {}).get('seenAt') or ''))
         started = now()
         with ThreadPoolExecutor(max_workers=4) as pool:
             devices = list(pool.map(poll, targets))
-        updated = dict(previous)
-        updated.update({d['name']: d for d in devices})
-        controllers = [normalize_wireless(d, old_wireless.get(d['name'])) for d in devices if d['kind'] in ('aruba-ac', 'h3c-ac')]
+        updated = {d['id']: d for d in devices}
+        controllers = [normalize_wireless(d, old_wireless.get(d['id'])) for d in devices if d['kind'] in ('aruba-ac', 'h3c-ac')]
         history(state, devices, controllers)
         publish(state / 'previous.json', updated, 0o600)
         publish(out / 'telemetry.json', dict(schema=1, generatedAt=now(), startedAt=started, intervalMinutes=10, retentionDays=30, devices=devices), 0o644)
@@ -160,8 +204,13 @@ def health_alerts(device):
                 meaning = table['fields'][name].get('enums', {}).get(str(value), '')
                 if name == 'hpicfSensorStatus' and meaning in ('bad', 'warning'):
                     alerts.append({'field':name, 'index':row['index'], 'value':meaning})
-                if name == 'hh3cEntityExtErrorStatus' and meaning not in ('', 'notSupported', 'normal', 'noError', 'entityAbsent', 'notInstalled'):
-                    alerts.append({'field':name, 'index':row['index'], 'value':meaning})
+                if name == 'hh3cEntityExtErrorStatus' and meaning not in ('notSupported','normal','noError','entityAbsent','notInstalled'):
+                    alerts.append({'field':name,'index':row['index'],'value':meaning or '未知实体状态 %s，待核对' % value})
+                if name in ('sysExtFanStatus','sysExtPowerSupplyStatus') and meaning != 'active':
+                    component = '风扇' if name=='sysExtFanStatus' else '电源'
+                    # ActiveState has no "not installed" distinction. Do not infer hardware failure.
+                    active = sum(item['values'].get(name)==1 for item in table['rows'])
+                    alerts.append({'field':name,'index':row['index'],'value':'%s状态 %s，同表活动 %d，待核实安装及冗余' % (component,meaning or value,active)})
     return alerts
 
 

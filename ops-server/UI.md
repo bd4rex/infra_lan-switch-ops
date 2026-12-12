@@ -38,7 +38,7 @@
 
 `relations/collect_metrics.py` 使用现有关系采集配置的已登记对象与本机只读凭据，不扩展扫描网段。只执行 SNMP GET / GETBULK / GETNEXT。
 
-- 每十分钟的第 1 分 30 秒错峰开始，四个并发读取器，全轮最多 400 秒，并受下一轮基础巡检前的让行窗口约束。
+- 每十分钟的第 1 分 30 秒错峰开始，四个并发读取器，常规读取预算最多 235 秒，并受下一轮基础巡检前的让行窗口约束。
 - 单设备通常最多 30 秒，两台 AC 最多 85 秒。较旧/尚无详细数据的设备优先；部分表项保留质量标记，不能把缺测解释为零。
 - 既有基础采集器、crontab、发现调度及外部观察服务均保持各自职责。
 - 端口读取 IF-MIB / IF-X：名称、备注、启用/连接状态、带宽、64 位字节和报文计数、广播/组播、错误/丢弃、计数中断时间。
@@ -49,7 +49,7 @@ OID 来自部署中现有 LibreNMS 厂商 MIB，由 Net-SNMP 解析为数字 OID
 
 ## 数据与判读
 
-`data/telemetry.json`、`data/wireless.json` 原子发布。SQLite 历史位于 `relations/metrics-state/metrics.sqlite3`，保存活跃/有新增错误接口及 AP 的采样，保留 30 天。`GET /api/series` 按设备与接口/AP 参数查询，最多返回 1000 点，缺测区间不连线。现有基础巡检历史继续按原策略保留。
+`data/telemetry.json`、`data/wireless.json` 分别原子发布。页面每分钟核对 `/api/versions`，接口版本变化时才重读。首页使用 `/api/summary`，展开设备抽屉后以设备稳定 ID 请求 `/api/device`。SQLite 历史位于 `relations/metrics-state/metrics.sqlite3`，保存活跃/有新增错误接口及 AP 的采样，保留 30 天。`GET /api/series` 按设备与接口/AP 参数查询，最多返回 1000 点，缺测区间不连线。现有基础巡检历史继续按原策略保留。
 
 流量 = 同一接口相邻有效 64 位字节计数之差 × 8 ÷ 实际采样秒数。首次读取、间隔超过 30 分钟、重启、计数回落、接口中断时间改变或差值超过接口带宽时，不生成速率。设备错误只看有效区间增量；2930F 平台计数不参与基础错误告警。实体 `entityAbsent` 表示未安装，不当作硬件故障。
 
@@ -62,6 +62,8 @@ OID 来自部署中现有 LibreNMS 厂商 MIB，由 Net-SNMP 解析为数字 OID
 `ops-endpoint-index.timer` 是明确启用的内网检索功能。它每五分钟读取现有私有 `candidate-map.json`，只投影稳定代号、MAC、IP 线索和 VLAN 到 `data/relations/endpoint-search.json`。不读取 API 凭据、不增加网络探测、不修改原观察任务。该索引含内部设备地址，应沿用管理网访问限制，不发布到公网、源码仓库或公开报告。
 
 ## 验证和回滚
+
+新安装、调度窗口与升级恢复的具体步骤见[可靠性手册](RELIABILITY.md)。
 
 首次安装时，将 `ui_server/topology_api.py`、`providers/endpoint_search.py` 和 `providers/publish_endpoint_index.py` 放到服务器 `ui-server/`；将新增指标采集文件及 `metric-profiles.json` 放到既有 `relations/`。为运行账号建立 `topology/` 和 `relations/metrics-state/`，目录权限 0700；用安全随机数生成 `relations/site/topology-edit.key`，设为该账号所有、0600，不复用设备密码。安装对应 systemd 单元，更新 nginx 的精确允许路径并检查后再加载。启用拓扑服务、指标 timer 与身份索引 timer；原观察任务继续使用自己的程序和配置。
 

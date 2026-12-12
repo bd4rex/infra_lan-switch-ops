@@ -137,3 +137,45 @@ test("derive H3C radio counts only for a complete controller association snapsho
     0,
   );
 });
+test("skipped snapshots, a changed set of interfaces and a counter reset cannot create a persistent event", () => {
+  const current = { ...b, portSet: "two", ports: 12 },
+    a = { ...current, err_in: 90 },
+    old = { ...current, err_in: 80 };
+  const delayed = M.state(
+    current,
+    a,
+    old,
+    frame(at),
+    frame("2026-12-11T12:10:00+08:00"),
+    frame("2026-12-11T12:00:00+08:00"),
+    now,
+  );
+  assert.equal(delayed.key, "online");
+  assert.equal(M.delta({ ...a, portSet: "one" }, current, "err_in"), null);
+  assert.deepEqual(M.changes(a, { ...current, err_out: 0 }), ["reset"]);
+});
+test("a visibility refresh reuses immutable feed versions but a failed refresh is never accepted", async () => {
+  const original = global.fetch;
+  let round = 0,
+    requests = 0;
+  global.fetch = async (path) => {
+    if (path === "api/versions")
+      return {
+        ok: true,
+        json: async () => ({ fixture: round < 3 ? "a" : "b" }),
+      };
+    requests++;
+    if (round === 3) return { ok: false, status: 503 };
+    return { ok: true, json: async () => ({ round }) };
+  };
+  try {
+    for (round = 0; round < 5; round++) {
+      const read = await M.feeds();
+      if (round === 3) await assert.rejects(() => read("fixture"));
+      else assert.equal((await read("fixture")).round, round < 3 ? 0 : 4);
+    }
+    assert.equal(requests, 3);
+  } finally {
+    global.fetch = original;
+  }
+});

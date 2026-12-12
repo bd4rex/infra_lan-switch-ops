@@ -443,9 +443,11 @@
     try {
       const response = await fetch(
         "api/series?device=" +
-          encodeURIComponent(observer.sourceName) +
+          encodeURIComponent(
+            observer.device?.seriesKey || observer.sourceName,
+          ) +
           "&port=" +
-          encodeURIComponent(observer.portName) +
+          encodeURIComponent(observer.port?.seriesKey || observer.portName) +
           "&hours=24",
       );
       if (!response.ok) throw Error();
@@ -470,6 +472,9 @@
       $("linkHistoryMessage").textContent = d.points.length
         ? d.points.length + " 个采样点；间断保留为空。"
         : "历史尚未累积。";
+      if (d.legacyPoints?.length)
+        $("linkHistoryMessage").textContent +=
+          " 另有 " + d.legacyPoints.length + " 个升级前样本，已隔离保存。";
     } catch {
       if ($("linkHistoryMessage"))
         $("linkHistoryMessage").textContent = "历史暂未取得。";

@@ -56,6 +56,9 @@
   }
   function groups(nodes, edges, telemetry, options = {}) {
     const byId = new Map(nodes.map((n) => [n.id, n])),
+      byIdTelemetry = new Map(
+        (telemetry?.devices || []).filter((d) => d.id).map((d) => [d.id, d]),
+      ),
       byName = new Map((telemetry?.devices || []).map((d) => [d.name, d])),
       grouped = new Map();
     const order = (a, b) =>
@@ -65,7 +68,9 @@
     function endpoint(id, label) {
       const node = byId.get(id),
         sourceName = node.sourceName || node.name,
-        d = byName.get(sourceName),
+        d =
+          byIdTelemetry.get(id) ||
+          (!byIdTelemetry.size ? byName.get(sourceName) : null),
         p = M.findInterface(d?.interfaces?.rows || [], label),
         fresh = !!d && !d.retained && M.fresh(d.seenAt, 20, options.now);
       return {

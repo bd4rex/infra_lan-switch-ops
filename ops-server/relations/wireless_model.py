@@ -33,7 +33,9 @@ def index_prefix(index):
 def normalize_wireless(device, previous=None):
     tables = device.get('tables', {})
     result = {k: device.get(k) for k in ('id', 'name', 'address', 'model', 'kind', 'status', 'seenAt', 'attemptedAt', 'uptime', 'retained')}
-    result.update(aps=[], radios=[], stations=[], coverage=[])
+    result.update(aps=[], radios=[], stations=[], coverage=[],seriesKey=device.get('seriesKey'))
+    if previous and (previous.get('id')!=device.get('id') or previous.get('seriesKey')!=device.get('seriesKey')):
+        previous=None
     if device.get('retained') and previous:
         result.update(aps=[dict(a, retained=True, online=None) for a in previous.get('aps', [])], radios=previous.get('radios', []), stations=[dict(s, retained=True, associated=None) for s in previous.get('stations', [])], coverage=previous.get('coverage', []))
         return result
@@ -100,21 +102,49 @@ def normalize_wireless(device, previous=None):
         for row in rows('hh3cDot11StationStatisEntry'):
             if row['index'] in stations:
                 v=val(row);stations[row['index']].update(rxBytes=v.get('hh3cDot11StationRxFrameBytes'),txBytes=v.get('hh3cDot11StationTxFrameBytes'),rxRetries=v.get('hh3cDot11StationRxRetryPkts'),txRetries=v.get('hh3cDot11StationTxRetryPkts'))
+    # A 32-bit radio counter can silently wrap even when its new value is larger.
+    # Keep those raw fields in telemetry, but never feed them to the rate calculator.
+    radio_table='wlsxWlanRadioEntry' if aruba else 'hh3cDot11APRadioEntry'
+    for side in ('Rx','Tx'):
+        table='wlsxWlanAPRadioStatsEntry' if aruba else 'hh3cDot11Radio'+side+'Statis64Entry'
+        key='wlanAPRadio'+side+'Bytes' if aruba else 'hh3cDot11'+side+'64FrameBytes'
+        samples={r['index']:val(r).get(key) for r in rows(table)}
+        for ident,radio in radios.items():
+            prefix=side.lower()
+            radio[prefix+'Bytes']=samples.get(ident)
+            radio[prefix+'At']=tables.get(table,{}).get('at')
+            radio[prefix+'Counter']=key if samples.get(ident) is not None else None
+            if radio.get('utilization')==255:
+                radio['utilization']=None
+    old_aps={a['id']:a for a in (previous or {}).get('aps',[])}
     # No previous traffic, restart, missing field, or counter rollback -> no rate.
     old_radios={r['id']:r for r in (previous or {}).get('radios',[])}
-    seconds=(datetime.fromisoformat(device['seenAt'])-datetime.fromisoformat(previous['seenAt'])).total_seconds() if previous and previous.get('seenAt') and device.get('seenAt') else None
+
     restarted=bool(previous and isinstance(device.get('uptime'),(int,float)) and isinstance(previous.get('uptime'),(int,float)) and device['uptime']<previous['uptime'])
     for radio in radios.values():
         old=old_radios.get(radio['id'])
         for field,dest in [('rxBytes','rxBps'),('txBytes','txBps')]:
-            delta,_=counter_delta(old,radio,field,seconds,restarted)
+            prefix=field[:2]
+            ap=aps.get(radio['apId'],{})
+            before=old_aps.get(radio['apId'],{})
+            valid=old and not (previous or {}).get('retained') and radio.get(prefix+'Counter') and old.get(prefix+'Counter')==radio[prefix+'Counter']
+            a=(old or {}).get(prefix+'At')
+            b=radio.get(prefix+'At')
+            seconds=(datetime.fromisoformat(b)-datetime.fromisoformat(a)).total_seconds() if a and b else None
+            reset=(ap.get('online') is not True or before.get('online') is not True or
+                   not isinstance(ap.get('uptime'),(int,float)) or not isinstance(before.get('uptime'),(int,float)) or
+                   ap['uptime']<before['uptime'] or (seconds and ap['uptime']+5<seconds))
+            delta,reason=counter_delta(old if valid else None,radio,field,seconds,restarted or reset)
             radio[dest]=round(delta*8/seconds,2) if delta is not None else None
+            radio[prefix+'Reason']=reason if radio[prefix+'Counter'] else '缺少同口径 64 位计数'
     for ap in aps.values():
         rs=[r for r in radios.values() if r.get('apId')==ap['id']]
         if ap.get('clients') is None and rs and all(isinstance(r.get('clients'),int) for r in rs):
             ap['clients']=sum(r['clients'] for r in rs)
+        prior={r['id'] for r in old_radios.values() if r.get('apId')==ap['id']}
+        same=prior=={r['id'] for r in rs} and tables.get(radio_table,{}).get('status')=='complete'
         for field in ['rxBps','txBps']:
-            ap[field]=round(sum(r[field] for r in rs),2) if rs and all(isinstance(r.get(field),(float,int)) for r in rs) else None
+            ap[field]=round(sum(r[field] for r in rs),2) if same and rs and all(isinstance(r.get(field),(float,int)) for r in rs) else None
     complete=tables.get(ap_table,{}).get('status')=='complete'
     for old in (previous or {}).get('aps',[]):
         if old['id'] not in aps:
