@@ -58,22 +58,30 @@ def read_device(target,credential,last,deadline):
     ip,identifier,device,ports=target
     reader=Reader(ip,credential,timeout=.9,deadline=min(deadline,time.monotonic()+6))
     readings={}
+    retries=0
     for i in range(0,len(ports),5):
         batch=ports[i:i+5]
         oids=['1.3.6.1.2.1.1.3.0']+[root+p['index'] for p in batch for root in COLUMNS]
-        try:
-            start=time.time()
-            values=[v for _,v in reader.request(oids)]
-            stamp=round((time.time()+start)/2,3)
-        except ReadError:
-            break
+        # Retry just the failed batch once per device, never replay the whole poll.
+        while True:
+            try:
+                start=time.time()
+                values=[v for _,v in reader.request(oids)]
+                stamp=round((time.time()+start)/2,3)
+                break
+            except ReadError as exc:
+                if (str(exc)!='no validated response' or retries or
+                        reader.deadline-time.monotonic()<1.25):
+                    return identifier,device,readings,len(ports),retries
+                retries+=1
+                reader.timeout=1.25
         for k,p in enumerate(batch):
             pos=1+k*len(COLUMNS)
             item=derive(p,values[pos:pos+len(COLUMNS)],values[0],stamp,
                         last.get(device,{}).get(p['seriesKey']))
             if item:
                 readings[p['seriesKey']]=item
-    return identifier,device,readings,len(ports)
+    return identifier,device,readings,len(ports),retries
 
 
 def run():
@@ -95,7 +103,7 @@ def run():
         devices=[]
         samples=[]
         expected=0
-        for ident,device,rows,count in results:
+        for ident,device,rows,count,retries in results:
             expected+=count
             state[device]=rows
             points=[]
@@ -104,7 +112,7 @@ def run():
                 points.append(dict(at=at,**{k:p[k] for k in ('index','key','oper','speedMbps','rxBps','txBps','intervalSeconds')}))
                 rates=[round(p[k]) if p[k] is not None else None for k in ('rxBps','txBps')]
                 samples.append(('uplink',device,key,at,[*rates,p['oper'],p['speedMbps'],p['intervalSeconds']]))
-            devices.append(dict(id=ident,seriesKey=device,expected=count,ports=points))
+            devices.append(dict(id=ident,seriesKey=device,expected=count,retries=retries,ports=points))
         free=shutil.disk_usage(root).free
         publish(root/'fast-state.json',state,0o600)
         valid=sum(s[4][0] is not None and s[4][1] is not None for s in samples)
@@ -116,8 +124,8 @@ def run():
                 db.execute('PRAGMA journal_mode=WAL')
                 db.execute('BEGIN IMMEDIATE')
                 trends.record(db,samples)
-        print('core/aggregation devices=%d expected=%d read=%d valid=%d elapsed=%.2f' %
-              (len(devices),expected,len(samples),valid,time.monotonic()-started))
+        print('core/aggregation devices=%d expected=%d read=%d valid=%d elapsed=%.2f retries=%d' %
+              (len(devices),expected,len(samples),valid,time.monotonic()-started,sum(d["retries"] for d in devices)))
 
 
 if __name__=='__main__':

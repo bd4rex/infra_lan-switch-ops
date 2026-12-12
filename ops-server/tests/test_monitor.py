@@ -1,6 +1,8 @@
 import sqlite3
 import sys
 import unittest
+from unittest.mock import patch
+import time
 from pathlib import Path
 from datetime import datetime, timezone
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'relations'))
@@ -51,6 +53,22 @@ class Rates(unittest.TestCase):
             p=fast_links.derive(meta,[rx,20,reset,1,b'A',speed],uptime,stamp,base)
             self.assertEqual(p['rxBps'],expected)
         self.assertIsNone(fast_links.derive(meta,[385,10,0,1,b'B',1000],2030,40,base))
+
+    def test_timeout_resumes_only_failed_batch_with_one_retry(self):
+        meta=[dict(name="A",index=str(i),seriesKey=str(i)) for i in range(6)]
+        values=[(None,v) for v in [2000,20,20,0,1,b'A',1000]]
+        target=('192.0.2.1','id','dev',meta)
+        args=(target,'example',{},time.monotonic()+8)
+        error=fast_links.ReadError('no validated response')
+        with patch.object(fast_links.Reader,'request',side_effect=[
+                values+values[1:]*4,error,values]) as get:
+            result=fast_links.read_device(*args)
+            self.assertEqual((len(result[2]),result[4]),(6,1))
+            self.assertEqual(get.call_args_list[1],get.call_args_list[2])
+            self.assertNotEqual(get.call_args_list[0],get.call_args_list[2])
+        with patch.object(fast_links.Reader,'request',side_effect=error) as get:
+            self.assertFalse(fast_links.read_device(*args)[2])
+            self.assertEqual(get.call_count,2)
 
     def test_hour_and_expiry(self):
         db=sqlite3.connect(':memory:')
