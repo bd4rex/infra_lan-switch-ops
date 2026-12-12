@@ -55,24 +55,35 @@
     return "switch";
   }
   function withHints(model, telemetry, hints = []) {
-    if (model.confirmed) return model.edges;
+    if (model.confirmed || !Array.isArray(hints)) return model.edges;
     const byId = new Map((telemetry?.devices || []).map((d) => [d.id, d]));
     const ids = new Set(model.nodes.map((n) => n.id)),
       result = [...model.edges];
     for (const h of hints) {
-      if (!ids.has(h.a) || !ids.has(h.b) || h.a === h.b) continue;
+      if (
+        !h ||
+        !ids.has(h.a) ||
+        !ids.has(h.b) ||
+        h.a === h.b ||
+        typeof h.id !== "string" ||
+        !h.id ||
+        h.id.length > 180 ||
+        !Array.isArray(h.vlans) ||
+        !h.vlans.length
+      )
+        continue;
       if (
         byId.get(h.a)?.seriesKey !== h.aSeries ||
         byId.get(h.b)?.seriesKey !== h.bSeries ||
         !h.aSeries ||
-        !h.bSeries ||
-        !h.vlans?.length
+        !h.bSeries
       )
         continue;
       // A site observation is a display overlay. Never modify confirmed or edited structure.
       if (
         result.some(
           (e) =>
+            e.id === h.id ||
             e.a === h.b ||
             e.b === h.b ||
             (e.a === h.a && e.aPort === h.aPort) ||
@@ -83,6 +94,30 @@
       result.push({ ...h, inferred: true, feature: "聚合推断" });
     }
     return result;
+  }
+  // Hints are display-only. Only a deliberate per-link field check creates a logical edge.
+  function proposal(model, confirmed, hints = [], choices = []) {
+    const edges = [...model.edges];
+    if (confirmed) {
+      for (const [i, h] of hints.entries()) {
+        if (choices[i] === "omit") continue;
+        if (choices[i] !== "verified" || !h.inferred)
+          throw Error("请逐条选择推断连线的处理方式。");
+        if (!h.aPort || !h.bPort)
+          throw Error("逻辑端口不完整，请先在维护界面核对并补充。");
+        edges.push({
+          id: h.id,
+          a: h.a,
+          b: h.b,
+          aPort: h.aPort,
+          bPort: h.bPort,
+          confidence: "现场维护",
+          feature: "现场核对的逻辑聚合",
+          note: "仅核对逻辑连接，物理成员配对需另行确认。",
+        });
+      }
+    }
+    return { ...model, confirmed, edges };
   }
   function paths(model) {
     const adj = new Map(model.nodes.map((n) => [n.id, new Set()]));
@@ -153,8 +188,8 @@
               intervalSeconds: recent.intervalSeconds,
             }
           : slow,
-        fresh =
-          rapid || (!!d && !d.retained && M.fresh(d.seenAt, 20, options.now));
+        slowFresh = !!d && !d.retained && M.fresh(d.seenAt, 20, options.now),
+        fresh = rapid || slowFresh;
       return {
         node,
         sourceName,
@@ -162,6 +197,8 @@
         port: p,
         portName: p?.name || label,
         rapid,
+        slow,
+        slowFresh,
         at: rapid ? timestamp : d?.seenAt,
         fresh,
         valid: fresh && finite(p?.rxBps) && finite(p?.txBps),
@@ -218,45 +255,49 @@
       });
       const down = (i) => [2, 6, 7].includes(states[i]);
       const active = g.members.filter((m, i) => !down(i));
-      const complete = (side, field) =>
-        usable(side) &&
-        active.length > 0 &&
-        active.every((m) => finite(m[side].port[field]));
-      const score = (side) =>
-        Number(complete(side, "rxBps")) + Number(complete(side, "txBps"));
-      const anyRapid = active.some((m) => m.A.rapid || m.B.rapid);
-      const fastSide = (side) =>
-        usable(side) && active.length && active.every((m) => m[side].rapid);
-      const side = anyRapid
-        ? fastSide("A")
-          ? "A"
-          : fastSide("B")
-            ? "B"
-            : null
-        : score("A") >= score("B") && score("A")
-          ? "A"
-          : score("B")
-            ? "B"
-            : null;
-      g.observers = side ? g.members.map((m) => m[side]) : [];
+      // Select one observation window and endpoint for all in-service members.
+      // A fresh fast sample can still have no rates after restart or a missed poll.
+      const complete = (samples, field) =>
+        samples.length > 0 && samples.every((s) => finite(s.port[field]));
+      let side = null,
+        observers = [],
+        best = 0;
+      for (const rapid of [true, false]) {
+        for (const key of ["A", "B"]) {
+          if (!distinct(key)) continue;
+          const candidates = active.map((m) => m[key]);
+          if (!candidates.every((ep) => (rapid ? ep.rapid : ep.slowFresh)))
+            continue;
+          const samples = rapid
+            ? candidates
+            : candidates.map((ep) => ({
+                ...ep,
+                rapid: false,
+                port: ep.slow,
+                at: ep.device.seenAt,
+              }));
+          const score =
+            Number(complete(samples, "rxBps")) +
+            Number(complete(samples, "txBps"));
+          if (score > best) {
+            side = key;
+            observers = samples;
+            best = score;
+          }
+        }
+        if (best) break;
+      }
+      g.observers = observers;
       g.observerSide = side;
-      g.rapid = Boolean(side && anyRapid);
+      g.rapid = Boolean(observers[0]?.rapid);
       g.inferred = g.members.some((m) => m.raw.inferred);
       g.period = g.rapid ? 30 : 600;
-      g.forward =
-        side && complete(side, side === "A" ? "txBps" : "rxBps")
-          ? active.reduce(
-              (v, m) => v + m[side].port[side === "A" ? "txBps" : "rxBps"],
-              0,
-            )
+      const total = (field) =>
+        complete(observers, field)
+          ? observers.reduce((sum, ep) => sum + ep.port[field], 0)
           : null;
-      g.reverse =
-        side && complete(side, side === "A" ? "rxBps" : "txBps")
-          ? active.reduce(
-              (v, m) => v + m[side].port[side === "A" ? "rxBps" : "txBps"],
-              0,
-            )
-          : null;
+      g.forward = total(side === "A" ? "txBps" : "rxBps");
+      g.reverse = total(side === "A" ? "rxBps" : "txBps");
       const hasSpeeds = (k) =>
         distinct(k) &&
         g.members.every(
@@ -362,8 +403,8 @@
           : null;
       g.errorDelta =
         side &&
-        complete(side, "deltaInErrors") &&
-        complete(side, "deltaOutErrors") &&
+        complete(observers, "deltaInErrors") &&
+        complete(observers, "deltaOutErrors") &&
         !g.observers[0].device.retained &&
         M.fresh(g.observers[0].device.seenAt, 20, options.now) &&
         !M.platform(g.observers[0].device)
@@ -383,6 +424,7 @@
     !finite(v) ? "—" : v > 0 && v < 0.01 ? "<0.01%" : v.toFixed(2) + "%";
   const api = {
     withHints,
+    proposal,
     paths,
     below,
     groups,

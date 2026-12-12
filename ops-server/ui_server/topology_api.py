@@ -18,6 +18,7 @@ from urllib.parse import urlparse, parse_qs
 
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'relations'))
+import ap_health
 import position_history
 import trends
 
@@ -47,6 +48,7 @@ def versions():
     result['api/topology']=version(ROOT/'current.json')
     result['api/summary']=result['data/telemetry.json']
     result['api/power']=result['api/summary']
+    result['api/access']=version(METRICS_DB.parent/'access.json')
     result['api/coverage']=result['api/summary']
     return result
 
@@ -183,6 +185,30 @@ def poe():
             continue
         result.append({k:d.get(k) for k in ('name','role','model','id','seriesKey','address','seenAt','retained','status','power')})
     return dict(generatedAt=feed['generatedAt'],devices=result)
+
+
+def access_feed(summary=False):
+    path=METRICS_DB.parent/'access.json'
+    if not path.is_file():
+        return {'generatedAt':None,'sources':[],'records':[]}
+    data=json.loads(path.read_text(encoding='utf-8'))
+    if summary or time.time()-position_history.epoch(data.get('generatedAt'))>1200:
+        data.pop('records',None)
+    return data
+
+
+def ap_monitor():
+    def load(path):
+        return json.loads((DATA/path).read_text(encoding='utf-8'))
+    snapshot=load('wireless.json')
+    try:rel=load('relations/other-devices.json')
+    except (OSError, ValueError):rel={}
+    try:switches=poe()
+    except (OSError, ValueError, KeyError):switches={}
+    if not METRICS_DB.is_file():
+        return ap_health.summarize(None,snapshot,switches,rel,int(time.time()))
+    with closing(sqlite3.connect(METRICS_DB.resolve().as_uri()+'?mode=ro',uri=True,timeout=3)) as db:
+        return ap_health.summarize(db,snapshot,switches,rel,int(time.time()))
 
 
 def trend(params):
@@ -341,6 +367,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(503,{'error':'接入历史尚不可读'})
 
     def do_GET(self):
+        if self.path in ('/api/access','/api/access?summary=1','/api/ap-health'):
+            try:
+                data=ap_monitor() if self.path=='/api/ap-health' else access_feed('?' in self.path)
+                return self.reply(200,data)
+            except (OSError,ValueError,KeyError,TypeError,sqlite3.Error):
+                return self.reply(503,{'error':'接入观测暂不可用'})
         if self.path in ('/api/fast','/api/power'):
             try:
                 return self.reply(200,fast() if self.path=='/api/fast' else poe())

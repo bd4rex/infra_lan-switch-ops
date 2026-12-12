@@ -36,11 +36,13 @@
     if (p.state === 3 && p.link === 2)
       issues.push(p.dataAdmin === 2 ? "供电中 · 数据口已禁用" : "有电无链路");
     if (p.state === 3 && p.watts === 0) issues.push("供电中读数为零");
+    if (p.link === 1 && p.speed > 0 && p.speed < 1000 && p.peer?.controller)
+      issues.push("AP 低于千兆");
     if (p.state === 3 && p.peer?.online === false)
       issues.push("供电中 AP 离线");
     if (
       (p.state === 3 && p.hpState === 2) ||
-      (p.state !== 3 && p.hpState === 3)
+      ([1, 2, 4, 5, 6].includes(p.state) && p.hpState === 3)
     )
       issues.push("状态矛盾");
     if (p.limit > 0 && p.watts >= p.limit * 0.9 && p.state === 3)
@@ -127,7 +129,10 @@
     const rows = [];
     for (const d of feed.devices || []) {
       const live = !d.retained && M.fresh(d.power.at, 20, now);
-      for (const raw of d.power.groups.length ? d.power.groups : [{ id: "" }]) {
+      const budgets = new Map(d.power.groups.map((g) => [g.id, g]));
+      for (const p of d.power.ports)
+        if (!budgets.has(p.group)) budgets.set(p.group, { id: p.group });
+      for (const raw of budgets.values()) {
         const g = summary(raw, live);
         const ports = d.power.ports
           .filter((p) => !raw.id || p.group === raw.id)
@@ -154,7 +159,20 @@
         a.device.name.localeCompare(b.device.name, "zh-CN", { numeric: true }),
     );
   }
-  const api = { summary, status, neighbors, build };
+  function target(groups, id, port, group) {
+    const candidates = groups.filter(
+      (g) => g.device.id === id && (!group || group === g.id),
+    );
+    if (!candidates.length) return null;
+    if (port == null) return { group: candidates[0] };
+    const hits = candidates.flatMap((g) =>
+      g.ports
+        .filter((p) => p.index === port && port)
+        .map((p) => ({ group: g, port: p })),
+    );
+    return hits.length === 1 ? hits[0] : null;
+  }
+  const api = { summary, status, neighbors, build, target };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.PowerModel = api;
 })(typeof window === "object" ? window : globalThis);

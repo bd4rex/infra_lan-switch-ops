@@ -1,9 +1,26 @@
 """Counter interpretation, independent of transport and filesystem."""
+from datetime import datetime
 from math import isfinite
 
 
 def valid(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and isfinite(value)
+
+
+def uptime_continuous(previous, current, seconds):
+    """Check uptime samples at their own timestamps, with 5 s for read jitter."""
+    before, after = previous.get('uptime'), current.get('uptime')
+    if not valid(before) or not valid(after) or after < before:
+        return False
+    if previous.get('uptimeAt') and current.get('uptimeAt'):
+        try:
+            elapsed = (datetime.fromisoformat(current['uptimeAt']) -
+                       datetime.fromisoformat(previous['uptimeAt'])).total_seconds()
+        except (ValueError, TypeError):
+            return False
+        return 0 < elapsed and after - before + 5 >= elapsed
+    # Older snapshots timed only the data table. Its duration can vary.
+    return valid(seconds) and after + 5 >= seconds
 
 
 def counter_delta(previous, current, field, seconds, restarted=False, discontinuity=False):

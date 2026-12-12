@@ -13,6 +13,8 @@ def publish(source, destination):
     if not isinstance(data.get('items'), dict) or not data.get('generatedAt'):
         raise ValueError('invalid candidate identity map')
     result = build_index(data['items'], data['generatedAt'])
+    if data.get('detailPath'):
+        result['detailPath']=data['detailPath']
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile('w', dir=destination.parent, encoding='utf-8', delete=False) as file:
         json.dump(result, file, ensure_ascii=False, separators=(',', ':'))
@@ -20,6 +22,8 @@ def publish(source, destination):
         os.fchmod(file.fileno(), 0o644)
         path = Path(file.name)
     try:
+        if json.loads(source.read_text(encoding='utf-8')).get('generatedAt')!=data['generatedAt']:
+            raise ValueError('identity export changed during publication')
         os.replace(path, destination)
     finally:
         path.unlink(missing_ok=True)

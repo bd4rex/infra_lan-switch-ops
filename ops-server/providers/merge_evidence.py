@@ -135,6 +135,7 @@ def aggregate(seeds, cache, native, native_state, secret):
                 native_unknown[e["a"]] += 1
     vlan_arp = defaultdict(set)
     claims = defaultdict(set)
+    ip_evidence = defaultdict(set)
     mac_vlans = defaultdict(set)
     for s in seeds:
         scope = s.get("scope", "default")
@@ -150,6 +151,9 @@ def aggregate(seeds, cache, native, native_state, secret):
                     continue
                 vlan_arp[scope, a["vlan"], a["mac"]].add(a["ip"])
                 claims[scope, a["vlan"], a["ip"]].add(a["mac"])
+                ip_evidence[scope,a["vlan"],a["mac"]].add(
+                    (a['ip'],'gateway',a.get('at') or '',s['key'],provider,
+                     usable_flag(data) and not data.get('arpIssue') and recent(a.get('at'),data.get('apiAt'))))
     locations = defaultdict(dict)
     nodesets = {}
     port_macs = defaultdict(set)
@@ -233,6 +237,9 @@ def aggregate(seeds, cache, native, native_state, secret):
                 )
                 pp = private.setdefault(key, dict(mac=m, scope=scope, vlan=v, ips=set()))
                 pp["ips"].update(row.get("ips", []))
+                for ip in row.get("ips",[]):
+                    # A provider can attach host IPs without a VLAN-specific observation.
+                    ip_evidence[scope,v,m].add((ip,'hint',row.get('ipTimes',{}).get(ip) or '',sk,prov,False))
                 pp["ips"].update(vlan_arp.get((scope, v, m), set()))
                 c["first"] = oldest(c["first"], row.get("first"), row.get("at"))
                 c["last"] = newest(c["last"], row.get("at"))
@@ -362,6 +369,9 @@ def aggregate(seeds, cache, native, native_state, secret):
         if len(mac_vlans[scope, m]) > 1:
             duplicate_scopes.add((scope, m))
         pp["ips"] = sorted(pp["ips"])
+        pp["claims"] = [dict(ip=ip,kind=kind,at=at or None,seed=seed,source=source,
+                             verified=bool(ok and v and not c["identityConflict"] and len(claims[scope,v,ip])==1))
+                        for ip,kind,at,seed,source,ok in sorted(ip_evidence[scope,v,m])]
     counts = dict(
         keys=len(candidates),
         registeredIds=len(known),

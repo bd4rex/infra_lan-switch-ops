@@ -33,6 +33,7 @@
     failed: false,
   };
   const params = new URL(location.href).searchParams;
+  let requested = params.has("device") ? "node:" + params.get("device") : null;
   $("search").value = params.get("q") || "";
   async function json(p) {
     const r = await fetch(p, {
@@ -97,11 +98,22 @@
       });
     }
     const seeds = new Map((vm.providers?.devices || []).map((s) => [s.key, s]));
-    for (const r of vm.records) {
+    const stations = AccessModel.claims(
+      vm.errors.includes("wireless") ? [] : vm.wireless?.controllers,
+      vm.nodes,
+    );
+    const evidence = AccessModel.assess(
+      vm.records,
+      vm.errors.includes("providers") ? null : vm.providers,
+    );
+    for (const r of evidence) {
       const ident = vm.identities.get(r.id) || {},
-        n = vm.nodes.get(r.registeredId),
-        ips = ident.ips || [],
-        loc = (r.locations || [])
+        n = vm.nodes.get(r.registeredId);
+      const native = vm.nodes.get(seeds.get(r.locations?.[0]?.seed)?.nativeId);
+      const address = AccessModel.evidence(ident, native?.scope, stations);
+      const ips = address.ips;
+      const locations = r.locations,
+        loc = locations
           .map((l) =>
             [
               seeds.get(l.seed)?.display,
@@ -110,19 +122,7 @@
               l.direction,
             ].join(" "),
           )
-          .join(" "),
-        updated =
-          !vm.errors.includes("records") &&
-          !vm.errors.includes("providers") &&
-          !vm.failed,
-        locations = (r.locations || []).map((l) =>
-          M.locationState(
-            l,
-            seeds.get(l.seed),
-            updated ? vm.providers?.generatedAt : null,
-          ),
-        ),
-        current = locations.some((l) => l.current);
+          .join(" ");
       docs.push({
         id: "wired:" + r.id,
         kind: "wired",
@@ -130,12 +130,43 @@
         ip: ips.join(" / "),
         mac: ident.mac || "",
         type: r.vendor || "未登记地址",
-        source: "交换机地址记录",
+        source: "双源核对",
         at: r.last,
-        current,
+        current: r.current && !vm.failed && !vm.errors.includes("records"),
         exact: [r.id, ident.mac, ...ips, n?.name].filter(Boolean),
         fields: [r.id, ident.mac, ...ips, n?.name, r.vendor, r.vlan, loc],
-        raw: { ...r, locations },
+        address,
+        raw: r,
+      });
+    }
+    for (const rec of vm.access?.records || []) {
+      const current =
+        live(rec.at, 20) &&
+        live(vm.access.generatedAt, 20) &&
+        !vm.errors.includes("access");
+      const address = AccessModel.evidence(rec, rec.scope, stations);
+      const node = vm.nodes.get(rec.device);
+      docs.push({
+        id: "edge:" + rec.key,
+        kind: "wired",
+        title: node?.name ? node.name + " · " + rec.port : rec.mac,
+        ip: address.ips.join(" / "),
+        mac: rec.mac,
+        type: "接入层采样",
+        source: rec.ambiguous
+          ? "位置待核"
+          : rec.stable
+            ? "连续同口"
+            : !rec.vlan
+              ? "VLAN 待核"
+              : "单轮学习",
+        at: rec.at,
+        current,
+        raw: rec,
+        edge: true,
+        address,
+        exact: [rec.mac, ...address.ips],
+        fields: [rec.mac, ...address.ips, rec.name, rec.port, rec.vlan],
       });
     }
     // Enrich a wireless record with a registered name only through the provider's
@@ -218,6 +249,7 @@
     vm.docs = docs;
   }
   function summary(d) {
+    if (d.historicalIP) return "仅历史或待核地址，不用于判定当前接入位置";
     if (d.id.startsWith("station:"))
       return (
         (d.current ? "关联 AP：" : "上次关联 AP：") +
@@ -234,6 +266,21 @@
           : d.raw.online === false
             ? "离线"
             : "状态待核")
+      );
+    if (d.edge)
+      return (
+        (d.current ? "" : "上次观测 · ") +
+        (d.raw.ambiguous
+          ? "多处学习或身份冲突 · 待核"
+          : d.raw.stable
+            ? "连续同口"
+            : !d.raw.vlan
+              ? "VLAN 待核"
+              : "单轮线索") +
+        " · " +
+        d.raw.name +
+        " " +
+        d.raw.port
       );
     if (d.kind === "wired") {
       const candidates = d.raw.locations?.filter((x) => x.accessHint) || [];
@@ -261,7 +308,23 @@
     const q = $("search").value,
       kind = $("category").value;
     return vm.docs
-      .map((d) => ({ ...d, score: M.searchScore(q, d.exact, d.fields) }))
+      .map((d) => {
+        const score = M.searchScore(q, d.exact, d.fields);
+        if (
+          !score &&
+          $("historical").checked &&
+          d.address?.other?.includes(q.trim())
+        )
+          return {
+            ...d,
+            score: 1,
+            current: false,
+            source: "旧 IP 线索",
+            historicalIP: true,
+            ip: q.trim() + " · 时效待核",
+          };
+        return { ...d, score };
+      })
       .filter(
         (d) =>
           d.score &&
@@ -278,6 +341,7 @@
   }
   function priority(d) {
     if (d.id.startsWith("station:") && d.registeredId) return -1;
+    if (d.edge) return d.raw.stable ? 2.5 : 3.5;
     return d.raw.category === "登记外设"
       ? 0
       : d.kind === "registered"
@@ -295,7 +359,7 @@
       pages = Math.max(1, Math.ceil(all.length / vm.limit));
     vm.page = Math.max(0, Math.min(vm.page, pages - 1));
     if (!all.some((d) => d.id === vm.selected))
-      vm.selected = all[0]?.id || null;
+      vm.selected = requested ? null : all[0]?.id || null;
     const shown = all.slice(vm.page * vm.limit, (vm.page + 1) * vm.limit);
     $("resultTitle").textContent = $("search").value.trim()
       ? "检索结果"
@@ -315,9 +379,10 @@
       '<div class="empty"><strong>没有找到匹配记录</strong>请核对名称或地址，或清除筛选。尚未登记、离线及覆盖外设备可能没有记录。</div>';
     for (const b of $("results").querySelectorAll("button"))
       b.onclick = () => select(b.dataset.result, true);
-    renderDetail();
+    renderDetail(all.find((d) => d.id === vm.selected));
   }
   function select(id, scroll = false) {
+    requested = id.startsWith("node:") ? id : null;
     vm.selected = id;
     const d = vm.docs.find((d) => d.id === id);
     if (!d) return;
@@ -388,7 +453,46 @@
       `<div class="location-verdict"><strong>${verdict}</strong><p>${cand.length ? "候选端口基于当前取证范围；不能仅凭转发表认定物理直连。" : neighbors.length ? "双端互证与单端通告分别标注，按端口和原时间判断。" : "上联、聚合与共享方向都可能看到同一地址；以下线索不等于终端直接接入这些端口。"}</p></div><h3>优先核对的连接线索</h3>${best.map(details).join("") || '<div class="detail-empty">尚无有效连接记录。可查看采集覆盖，或补充现场接线信息。</div>'}<div class="detail-links"><a href="inventory.html?q=${encodeURIComponent(n.name)}">资产台账</a><a href="provider-evidence.html?device=${encodeURIComponent(n.id)}">跨来源核对</a>${n.category === "基础设备" ? '<a href="dashboard.html#devices">设备运行状态</a>' : ""}</div><details><summary>全部 ${all.length} 条关系与取证时间</summary>${all.map(details).join("")}</details>`
     );
   }
+  function addressDetail(d) {
+    const a = d.address;
+    if (!a) return "";
+    const rows = a.labels.map(
+      (c) =>
+        `<li>${e(c.ip)} · ${e(c.source)} · ${e(date(c.at))} · ${c.disagree ? "与 AC 地址不同" : c.usable ? "网关采样" : "历史或待核"}</li>`,
+    );
+    if (a.disagree)
+      rows.unshift(
+        "<li>AC 当前关联地址 " +
+          e(a.wireless.join(" / ")) +
+          "，记录有差异，不能据此认定地址冲突。</li>",
+      );
+    for (const ip of a.other)
+      if (!a.labels.some((c) => c.ip === ip))
+        rows.push("<li>" + e(ip) + " · 旧索引没有独立观测时间</li>");
+    return rows.length ? "<h3>IP 证据</h3><ul>" + rows.join("") + "</ul>" : "";
+  }
+  function accessDetail(d) {
+    const r = d.raw;
+    return (
+      '<div class="location-verdict"><strong>' +
+      e(summary(d)) +
+      "</strong><p>来自接入交换机动态地址表。连续同口表示两轮观察一致，不能单凭此记录认定直连。</p></div>" +
+      facts([
+        ["交换机", r.name],
+        ["端口", r.port],
+        ["MAC", d.mac],
+        ["VLAN", r.vlan || "未取得"],
+        ["采样时间", date(r.at)],
+        ["前次同口", r.stable ? date(r.previous) : "暂无可比记录"],
+      ]) +
+      '<a href="' +
+      nodeHref(r.device) +
+      '">查看交换机与相邻设备 →</a>' +
+      addressDetail(d)
+    );
+  }
   function wiredDetail(d) {
+    if (d.edge) return accessDetail(d);
     const r = d.raw,
       seeds = new Map((vm.providers?.devices || []).map((s) => [s.key, s])),
       locs = (r.locations || [])
@@ -401,7 +505,7 @@
         );
     return (
       facts([
-        ["IP 线索", d.ip || "未取得"],
+        ["网关当前 IP", d.address?.ips.join(" / ") || "未取得"],
         ["MAC", d.mac || "当前未发布身份索引"],
         ["VLAN", r.vlan ?? "未确定"],
         ["厂商前缀", r.vendor || "未取得"],
@@ -415,6 +519,7 @@
               : "未匹配登记设备",
         ],
       ]) +
+      addressDetail(d) +
       `<div class="location-verdict"><strong>${locs.some((x) => x.accessHint) ? "存在接入方向线索" : "末端接入口尚未确认"}</strong><p>以下是交换机学习地址的方向。两套软件读取同一交换机的同口记录，只能交叉核对读表结果。</p></div><h3>在哪台交换机、哪个端口看到</h3>${locs
         .map((l) => {
           const s = seeds.get(l.seed),
@@ -499,14 +604,17 @@
       }<div class="detail-links"><a href="wireless.html?controller=${encodeURIComponent(c.name)}&ap=${encodeURIComponent(ap?.id || "")}">查看 AP、射频与终端 →</a></div>`
     );
   }
-  function renderDetail() {
-    const d = vm.docs.find((d) => d.id === vm.selected);
+  function renderDetail(d) {
     if (!d) {
-      $("detail").innerHTML =
-        '<div class="empty"><strong>没有可查看的设备</strong>调整搜索词或筛选条件后重试。</div>';
+      $("detail").innerHTML = requested
+        ? '<div class="empty"><strong>指定设备不存在或当前不可见</strong>请核对设备标识、采集状态和筛选条件，没有自动改选其他设备。</div>'
+        : '<div class="empty"><strong>没有可查看的设备</strong>调整搜索词或筛选条件后重试。</div>';
       return;
     }
     $("detail").innerHTML =
+      (d.historicalIP
+        ? '<div class="status warn">该 IP 只在历史或冲突记录中出现。下方位置属于此 MAC，不代表该 IP 的当前使用者。</div>'
+        : "") +
       `<div class="source-label">${e(d.source)} · ${e(d.type)}</div><h2>${e(d.title)}</h2>${badge(d.current ? "采样窗口内取得" : "上次记录 · 当前待核", d.current ? "good" : "warning")}${d.id.startsWith("node:") ? nativeDetail(d) : d.kind === "wired" ? wiredDetail(d) : wirelessDetail(d)}`;
     if (d.mac && M.mac(d.mac)) {
       const lookup = document.createElement("button");
@@ -588,7 +696,7 @@
       $("traceList").innerHTML = v.records
         .map(
           (r) =>
-            `<div class="location-item"><div><b>${e(r.site[0])} · ${e(r.site[1])}</b><small>${e(r.site[2])} ${r.site[3] ? "VLAN " + e(r.site[3]) : ""} · ${e(r.scope)}</small><small>${r.earlier ? "更早" : when(r.first)}${r.last !== r.first ? " — " + when(r.last) : ""}</small></div>${badge(r.kind === "wifi" ? "无线关联" : "有线方向")}</div>`,
+            `<div class="location-item"><div><b>${e(r.site[0])} · ${e(r.site[1])}</b><small>${e(r.site[2])} ${r.site[3] ? "VLAN " + e(r.site[3]) : ""} · ${e(r.scope)}</small><small>${r.earlier ? "更早" : when(r.first)}${r.last !== r.first ? " — " + when(r.last) : ""}</small></div>${badge(r.kind === "wifi" ? "无线关联" : r.kind === "learned" ? "连续同口" : "双源方向")}</div>`,
         )
         .join("");
     } catch (err) {
@@ -602,6 +710,7 @@
     const files = {
       native: "data/relations/other-devices.json",
       providers: "data/relations/provider-evidence.json",
+      access: "api/access",
       identities: "data/relations/endpoint-search.json",
       wireless: "data/wireless.json",
     };
@@ -615,10 +724,7 @@
         const k = pairs[i][0];
         if (r[i].status === "fulfilled") {
           success++;
-          if (k === "identities")
-            vm.identities = new Map(
-              (r[i].value.records || []).map((x) => [x.id, x]),
-            );
+          if (k === "identities") vm.index = r[i].value;
           else vm[k] = r[i].value;
         } else vm.errors.push(k);
       }
@@ -638,20 +744,37 @@
           vm.errors.push("records");
         }
       }
+      const identityMap = AccessModel.identities(vm.providers, vm.index);
+      if (
+        !identityMap ||
+        vm.errors.some((k) =>
+          ["providers", "identities", "records"].includes(k),
+        )
+      ) {
+        vm.identities = new Map();
+        vm.records = [];
+        vm.detailPath = null;
+        vm.errors.push("identityVersion");
+      } else vm.identities = identityMap;
+      if (vm.errors.includes("access")) vm.access = null;
       build();
-      if (!vm.selected && params.get("device"))
-        vm.selected = "node:" + params.get("device");
+      if (!vm.selected && requested) vm.selected = requested;
       if (vm.selected) {
         const index = filtered().findIndex((d) => d.id === vm.selected);
         if (index >= 0) vm.page = Math.floor(index / vm.limit);
       }
       renderResults();
       $("status").textContent =
+        AccessModel.quality(vm.access) +
+        " · " +
         vm.docs.length +
         " 条来源记录 · 连接观测 " +
         date(vm.native?.finishedAt) +
         " · 无线观测 " +
         date(vm.wireless?.generatedAt) +
+        (vm.errors.includes("identityVersion")
+          ? " · 身份与来源版本未对齐，双源地址暂未合并"
+          : "") +
         (vm.errors.length ? " · 部分来源缺测，保留原时间" : "");
       $("status").className =
         "small" + (vm.errors.length ? " status warn" : "");
@@ -663,8 +786,17 @@
       $("refresh").disabled = false;
     }
   }
+  function releaseTarget() {
+    requested = null;
+    const url = new URL(location.href);
+    if (url.searchParams.has("device")) {
+      url.searchParams.delete("device");
+      history.replaceState(null, "", url);
+    }
+  }
   let timer;
   $("search").addEventListener("input", () => {
+    releaseTarget();
     clearTimeout(timer);
     timer = setTimeout(() => {
       vm.page = 0;
@@ -673,6 +805,7 @@
     }, 120);
   });
   $("searchForm").onsubmit = (evt) => {
+    releaseTarget();
     evt.preventDefault();
     clearTimeout(timer);
     vm.page = 0;
@@ -685,11 +818,13 @@
   };
   for (const id of ["category", "historical"])
     $(id).onchange = () => {
+      releaseTarget();
       vm.page = 0;
       vm.selected = null;
       renderResults();
     };
   $("clearSearch").onclick = () => {
+    releaseTarget();
     $("search").value = "";
     $("category").value = "all";
     $("historical").checked = true;

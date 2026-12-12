@@ -1,7 +1,7 @@
 """Join PSE group/port indexes to verified physical port naming schemes only."""
 from datetime import datetime
 
-from metric_math import counter_delta
+from metric_math import counter_delta, uptime_continuous
 
 
 def number(n, high=65535):
@@ -25,7 +25,14 @@ def normalize(d, previous):
     if not (standard or hp or h3c or main or ext):
         return
     groups={}
-    for k in sorted(main.keys() | ext.keys()):
+    # Budget walks may end early even when the port table is complete.
+    indexes={}
+    for k in standard.keys() | hp.keys() | h3c.keys():
+        group,_,num=k.partition('.')
+        if group.isdigit() and num.isdigit():
+            indexes[k]=(group,num)
+    port_groups={group for group,_ in indexes.values()}
+    for k in sorted(main.keys() | ext.keys() | port_groups):
         v=main.get(k,{})
         budget=number(ext.get(k,{}).get('hpicfPseAvailablePower')) or number(v.get('pethMainPsePower'))
         load=number(v.get('pethMainPseConsumptionPower'))
@@ -40,13 +47,9 @@ def normalize(d, previous):
     elapsed=(datetime.fromisoformat(at)-datetime.fromisoformat(last)).total_seconds() if last else None
     old={p['id']:p for p in previous.get('power',{}).get('ports',[])}
     stable=(not previous.get('retained') and previous.get('seriesKey')==d['seriesKey']
-            and number(previous.get('uptime'),1e12) is not None and d['uptime']>=previous['uptime'])
+            and uptime_continuous(previous,d,elapsed))
     byname={p['name']:p for p in d['interfaces']['rows'] if p.get('type')==6}
-    for k in sorted(standard.keys() | hp.keys() | h3c.keys()):
-        parts=k.split('.')
-        if len(parts)!=2 or not all(s.isdigit() for s in parts):
-            continue
-        group,num=parts
+    for k,(group,num) in sorted(indexes.items()):
         model=(d.get('model') or '').upper()
         if '2930' in model and group=='1':
             port=byname.get(num)

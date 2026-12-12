@@ -165,6 +165,7 @@ def netdisco(api, seed, gateways):
         if not mac or not port or not truth(x.get("active")):
             continue
         ips = []
+        ip_times = {}
         for a in x.get("ips") or []:
             if (
                 not isinstance(a, dict)
@@ -179,6 +180,7 @@ def netdisco(api, seed, gateways):
                 seed.get("scope", "default").casefold(),
             ):
                 ips.append(ip)
+                ip_times[ip] = timestamp(a.get('time_last'))
         manufacturer = x.get("manufacturer")
         vendor = label(manufacturer.get("company")) if isinstance(manufacturer, dict) else ""
         meta = port_metadata.get(port, {})
@@ -191,7 +193,7 @@ def netdisco(api, seed, gateways):
                 port=port,
                 at=timestamp(x.get("time_last")),
                 first=timestamp(x.get("time_first")),
-                ips=sorted(set(ips)),
+                ips=sorted(set(ips)), ipTimes=ip_times,
                 vendor=vendor,
                 attachment="wireless" if wireless else "ethernet",
                 accessPoint=label(meta.get("name")) if wireless else None,

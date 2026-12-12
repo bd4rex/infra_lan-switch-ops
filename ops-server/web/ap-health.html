@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>AP 监测 · 校园网络</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="shell.css" />
+    <link rel="stylesheet" href="compact.css" />
+    <link rel="stylesheet" href="ap-health.css" />
+    <script defer src="ops-model.js"></script>
+    <script defer src="shell.js"></script>
+    <script defer src="ap-health.js"></script>
+  </head>
+  <body data-page="ap-health">
+    <main id="main">
+      <header class="page-heading">
+        <div>
+          <h1>AP 监测</h1>
+          <p>近 2 小时的运行变化与接入口协商速率</p>
+        </div>
+        <div class="page-actions">
+          <a href="wireless.html">无线网络</a>
+          <button id="refresh">刷新</button>
+        </div>
+      </header>
+      <div id="notice" class="status warn" role="alert" hidden></div>
+      <div id="stats" role="group" aria-label="按监测结果筛选"></div>
+      <div class="toolbar">
+        <input
+          id="query"
+          type="search"
+          placeholder="AP、MAC、交换机或端口"
+          aria-label="搜索 AP、MAC、交换机或端口"
+        />
+        <select id="controller" aria-label="选择控制器">
+          <option value="">全部控制器</option>
+        </select>
+        <select id="scope" aria-label="筛选监测结果">
+          <option value="all">全部 AP</option>
+          <option value="issue">需要排查</option>
+          <option value="offline">当前离线</option>
+          <option value="leftRun">H3C 非运行</option>
+          <option value="frequent">反复离线或退出运行</option>
+          <option value="downgraded">协商降速</option>
+          <option value="slow">低于千兆</option>
+          <option value="unknown">AP 状态待核</option>
+          <option value="noSpeed">速率待核</option>
+        </select>
+        <select id="order" aria-label="选择排序">
+          <option value="priority">异常优先</option>
+          <option value="drops">发生次数从多到少</option>
+          <option value="speed">速率从低到高</option>
+          <option value="name">按 AP 名称</option>
+        </select>
+        <button id="reset">重置</button>
+      </div>
+      <div class="summary">
+        <span id="count" role="status">正在读取监测数据…</span>
+        <span id="window"></span>
+        <span class="legend">
+          <span class="up">在线 / 运行</span><span class="down">离线</span>
+          <span class="left">退出运行态</span><span class="gap">缺测</span>
+        </span>
+      </div>
+      <div class="table-wrap" id="list">
+        <table>
+          <thead>
+            <tr>
+              <th>AP 名称 / 控制器</th>
+              <th>状态 / 终端</th>
+              <th>近 2 小时采样</th>
+              <th>离线 / 退出运行</th>
+              <th>接入交换机 / 端口</th>
+              <th>协商速率</th>
+              <th>实测功率</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <div class="pager">
+        <button id="prev">上一页</button>
+        <span id="pages"></span>
+        <button id="next">下一页</button>
+      </div>
+      <div class="method">
+        <p>
+          选择 AP 名称可查看原始采样。近 2 小时内，离线或退出运行态达到 2
+          次记为反复异常。已恢复的 AP 仍保留在列表中。
+        </p>
+        <details>
+          <summary>查看状态、速率与缺测的判定条件</summary>
+          <p>
+            Aruba 统计在线转为离线。H3C
+            统计从运行转为加入、确认、下载或配置，无法据此判断物理断线。只比较相邻且间隔不超过
+            15 分钟的有效样本。时间线上每个标记对应一次采样，空白时段没有记录。
+          </p>
+          <p>
+            低于千兆表示当前协商速率低于 1 Gbps。协商降速要求同一端口、同一 AP
+            的 MAC 地址连续匹配，且相邻有效采样间隔不超过 15
+            分钟。仅凭同名线索无法确认降速。
+          </p>
+          <p>
+            AP 和交换机的当前采样有效期为 20 分钟。接入口依据 65 分钟内的唯一
+            LLDP 邻居线索，点击交换机名称核对 PoE
+            功率与端口状态。所有时间均为北京时间。
+          </p>
+        </details>
+      </div>
+    </main>
+    <dialog id="detail" aria-labelledby="title">
+      <header>
+        <h2 id="title"></h2>
+        <button id="close">关闭</button>
+      </header>
+      <div id="evidence"></div>
+    </dialog>
+  </body>
+</html>

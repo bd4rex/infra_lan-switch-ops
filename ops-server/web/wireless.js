@@ -75,33 +75,44 @@
   function draw() {
     if (!vm.data) return;
     const cs = vm.data.controllers || [],
+      counts = M.wirelessCounts(cs, vm.failed),
       control = $("controller").value;
     $("controller").innerHTML =
       '<option value="">两套无线</option>' +
       cs.map((c) => `<option>${e(c.name)}</option>`).join("");
     $("controller").value = control;
     $("controllers").innerHTML = cs
-      .map(
-        (c) =>
-          `<section class="card controller-card"><div><h2>${e(c.name)}</h2><p>${e(c.model)} · ${e(c.address)}<br>${date(c.seenAt)}</p></div>${badge(current(c) ? "有有效采样" : "状态待更新", current(c) ? "good" : "warning")}<dl><div><dt>本轮在线 AP</dt><dd>${current(c) ? n((c.aps || []).filter((a) => a.online === true).length) : "—"}</dd></div><div><dt>离线或留存 AP</dt><dd>${current(c) ? n((c.aps || []).filter((a) => apState(a, c)[2] === "offline").length) : "—"}</dd></div><div><dt>关联表终端</dt><dd>${current(c) ? n((c.stations || []).filter((s) => s.associated === true).length) : "—"}</dd></div></dl></section>`,
-      )
+      .map((c) => {
+        const summary = M.wirelessCounts([c], vm.failed);
+        const complete = Object.values(summary).every((m) => m.complete);
+        const status = !current(c)
+          ? "状态待更新"
+          : complete
+            ? "无线表已读取"
+            : Object.values(summary).some((m) => m.value != null)
+              ? "部分采样"
+              : "无线表缺测";
+        return `<section class="card controller-card"><div><h2>${e(c.name)}</h2><p>${e(c.model)} · ${e(c.address)}<br>${date(c.seenAt)}</p></div>${badge(status, complete ? "good" : "warning")}<dl><div><dt>本轮在线 AP</dt><dd>${M.wirelessTotal(summary.online)}</dd></div><div><dt>离线或本轮未见</dt><dd>${M.wirelessTotal(summary.offline)}</dd></div><div><dt>关联表终端</dt><dd>${M.wirelessTotal(summary.associated)}</dd></div></dl></section>`;
+      })
       .join("");
-    const aps = cs.flatMap((c) => (c.aps || []).map((a) => ({ a, c }))),
-      radios = cs.flatMap((c) => c.radios || []),
-      stations = cs.flatMap((c) => c.stations || []);
+    const aps = cs.flatMap((c) => c.aps || []);
     $("metrics").innerHTML = [
-      ["已知 AP 记录", aps.length, "含本轮未见的留存记录"],
+      ["已知 AP 记录", n(aps.length), "含本轮未见的留存记录"],
+      ["本轮在线 AP", M.wirelessTotal(counts.online), "仅统计有效采样窗口"],
       [
-        "本轮在线 AP",
-        aps.filter((x) => current(x.c) && x.a.online === true).length,
-        "仅统计有效采样窗口",
+        "本轮射频记录",
+        M.wirelessTotal(counts.radios),
+        "信道、占用与负载分项查看",
       ],
-      ["射频记录", radios.length, "信道、占用与负载分项查看"],
-      ["终端关联记录", stations.length, "保留 AP、SSID、VLAN 与原时间"],
+      [
+        "本轮关联终端",
+        M.wirelessTotal(counts.associated),
+        "仅统计有效关联，缺测不计零",
+      ],
     ]
       .map(
         ([l, v, h]) =>
-          `<div class="metric"><span class="metric-label">${l}</span><span class="metric-value">${n(v)}</span><span class="metric-caption">${h}</span></div>`,
+          `<div class="metric"><span class="metric-label">${l}</span><span class="metric-value">${v}</span><span class="metric-caption">${h}</span></div>`,
       )
       .join("");
     $("coverage").innerHTML = cs
@@ -220,6 +231,27 @@
       stations = (c.stations || []).filter(
         (r) => r.apId === id && (!current(c) || r.associated === true),
       );
+    const association = M.wirelessCounts([c], vm.failed).associated;
+    const mapping =
+      c.kind === "aruba-ac"
+        ? "wlsxWlanAPBssidEntry"
+        : "hh3cDot11StationAPRelationEntry";
+    const mapped =
+      association.complete &&
+      c.coverage?.some(
+        (r) =>
+          r.table === mapping &&
+          r.status === "complete" &&
+          M.fresh(r.at || c.seenAt, 20),
+      ) &&
+      (c.stations || []).every((r) => !r.associated || r.apId);
+    const summary = !current(c)
+      ? "历史关联 · " + stations.length + " 条"
+      : "关联终端 · " +
+        M.wirelessTotal(
+          { value: stations.length || (mapped ? 0 : null), complete: mapped },
+          " 条",
+        );
     const fields = [
       ["采样时间", date(a.seenAt)],
       ["IP", a.ip || "未取得"],
@@ -243,7 +275,7 @@
       ["终端数", a.clients ?? "未取得"],
     ];
     $("apDetail").innerHTML =
-      `${badge(s[0], s[1])}<dl class="meta-grid">${fields.map(([k, v]) => `<div><dt>${e(k)}</dt><dd>${e(v)}</dd></div>`).join("")}</dl><div class="drawer-section"><h3>射频与负载</h3>${radios.map((r) => `<div class="ap-radio"><strong>射频 ${e(r.id.split(".").at(-1))} · 信道 ${n(r.channel)}</strong><span class="radio-chip">终端 ${radioCount(r, c)}</span><span class="radio-chip">占用 ${!(r.utilization >= 0 && r.utilization <= 100 && r.utilization != null) ? "未取得" : n(r.utilization) + " %"}</span><span class="radio-chip">RX ${current(c) ? rate(r.rxBps) : "已过期"}</span><span class="radio-chip">TX ${current(c) ? rate(r.txBps) : "已过期"}</span><small>${r.rxBps == null || r.txBps == null ? e([r.rxReason, r.txReason].filter((v) => v && v !== "有效差值").join(" / ")) + "<br>" : ""}累计重传 ${n(r.retries)} · 累计错误 ${n(r.errors)} · 累计丢弃 ${n(r.drops)}<br>认证/关联请求 ${n(r.associationRequests)} · 成功 ${n(r.associationSuccess)}</small></div>`).join("") || '<p class="small">本轮未取得射频记录。</p>'}</div><div class="drawer-section"><h3>${current(c) ? "关联终端" : "历史关联"} · ${stations.length} 条</h3><div class="ap-clients"><table><thead><tr><th>IP / MAC</th><th>SSID / VLAN</th><th>无线质量</th></tr></thead><tbody>${stations.map((r) => `<tr><td><a href="other-devices.html?q=${encodeURIComponent(r.mac || r.ip || "")}">${e(r.ip || r.mac)}</a><small>${e(r.mac)}</small></td><td>${e(r.ssid)}<small>VLAN ${e(r.vlan ?? "未取得")}</small></td><td>SNR ${r.snr == null ? "未取得" : n(r.snr) + " dB"}<small>RSSI 原值 ${n(r.rssi)} · 噪声原值 ${n(r.noise)}<br>厂商速率原值 TX ${n(r.txRateRaw)} / RX ${n(r.rxRateRaw)}<br>累计重传 RX ${n(r.rxRetries)} / TX ${n(r.txRetries)}</small></td></tr>`).join("") || '<tr><td colspan="3">本轮未取得终端关联。</td></tr>'}</tbody></table></div></div><div class="ap-series"><h3>已保存的 AP 历史</h3><p class="small">采样起始于本次接入；不补造过去的曲线。</p><div style="height:190px"><canvas id="apHistoryChart" role="img" aria-label="AP 历史关联终端数"></canvas></div><div id="apHistory" class="small">读取中…</div></div>`;
+      `${badge(s[0], s[1])}<dl class="meta-grid">${fields.map(([k, v]) => `<div><dt>${e(k)}</dt><dd>${e(v)}</dd></div>`).join("")}</dl><div class="drawer-section"><h3>射频与负载</h3>${radios.map((r) => `<div class="ap-radio"><strong>射频 ${e(r.id.split(".").at(-1))} · 信道 ${n(r.channel)}</strong><span class="radio-chip">终端 ${radioCount(r, c)}</span><span class="radio-chip">占用 ${!(r.utilization >= 0 && r.utilization <= 100 && r.utilization != null) ? "未取得" : n(r.utilization) + " %"}</span><span class="radio-chip">RX ${current(c) ? rate(r.rxBps) : "已过期"}</span><span class="radio-chip">TX ${current(c) ? rate(r.txBps) : "已过期"}</span><small>${r.rxBps == null || r.txBps == null ? e([r.rxReason, r.txReason].filter((v) => v && v !== "有效差值").join(" / ")) + "<br>" : ""}累计重传 ${n(r.retries)} · 累计错误 ${n(r.errors)} · 累计丢弃 ${n(r.drops)}<br>认证/关联请求 ${n(r.associationRequests)} · 成功 ${n(r.associationSuccess)}</small></div>`).join("") || '<p class="small">本轮未取得射频记录。</p>'}</div><div class="drawer-section"><h3>${summary}</h3><div class="ap-clients"><table><thead><tr><th>IP / MAC</th><th>SSID / VLAN</th><th>无线质量</th></tr></thead><tbody>${stations.map((r) => `<tr><td><a href="other-devices.html?q=${encodeURIComponent(r.mac || r.ip || "")}">${e(r.ip || r.mac)}</a><small>${e(r.mac)}</small></td><td>${e(r.ssid)}<small>VLAN ${e(r.vlan ?? "未取得")}</small></td><td>SNR ${r.snr == null ? "未取得" : n(r.snr) + " dB"}<small>RSSI 原值 ${n(r.rssi)} · 噪声原值 ${n(r.noise)}<br>厂商速率原值 TX ${n(r.txRateRaw)} / RX ${n(r.rxRateRaw)}<br>累计重传 RX ${n(r.rxRetries)} / TX ${n(r.txRetries)}</small></td></tr>`).join("") || '<tr><td colspan="3">本轮未取得终端关联。</td></tr>'}</tbody></table></div></div><div class="ap-series"><h3>已保存的 AP 历史</h3><p class="small">采样起始于本次接入；不补造过去的曲线。</p><div style="height:190px"><canvas id="apHistoryChart" role="img" aria-label="AP 历史关联终端数"></canvas></div><div id="apHistory" class="small">读取中…</div></div>`;
     if (show && !$("apDialog").open) $("apDialog").showModal();
     try {
       const r = await fetch(

@@ -471,6 +471,21 @@ body.compact-app[data-view="topology"] > main {
   border-style: dashed;
   border-color: var(--warn);
 }
+#topologyHintReview {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+#topologyHintReview small {
+  display: block;
+  margin: 4px 0;
+  color: var(--muted);
+}
+#topologyHintReview select {
+  width: 100%;
+}
+#topologySaveError {
+  color: var(--bad);
+}
 .inferred .map-spec {
   color: var(--warn);
   background: var(--warning-bg);

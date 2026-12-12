@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import sqlite3
 import shutil
+import ap_health
 import power
 import position_history
 import trends
@@ -19,7 +20,7 @@ import time
 from collect_relations import read, publish, registered, baseline_locked, schedule_window, now
 from evidence import managed_id
 from metric_reader import MetricReader, group, public_value
-from metric_math import interface_rates
+from metric_math import interface_rates, uptime_continuous
 from snmp_read import ReadError
 from wireless_model import normalize_wireless
 
@@ -70,13 +71,14 @@ def read_budget(target, kind):
     return 65 if 'S5500V3' in str(target.get('model','')).upper() else 30
 
 
-def interfaces(reader, previous, uptime):
+def interfaces(reader, previous, uptime, uptime_at=None):
     raw, quality = reader.columns(PORT_FIELDS, limit=1024)
     indexes = sorted({i for values in raw.values() for i in values})
     at = now()
     seconds = datetime.fromisoformat(at).timestamp() - datetime.fromisoformat(previous['seenAt']).timestamp() if previous and previous.get('seenAt') else None
     old = {p['index']: p for p in (previous or {}).get('interfaces', {}).get('rows', [])}
-    restarted = bool(previous and isinstance(previous.get('uptime'), (int, float)) and uptime < previous['uptime'])
+    restarted = bool(previous and not uptime_continuous(
+        previous, {'uptime':uptime, 'uptimeAt':uptime_at}, seconds))
     rows = []
     for index in indexes:
         if len(index) != 1:
@@ -109,7 +111,11 @@ def prepare_identity(device, old):
         p['seriesKey']='p-'+hashlib.sha256(json.dumps([p['index'],p['name'],p.get('type')]).encode()).hexdigest()[:24]
 
 
-def history(root, devices, wireless):
+def history(root, devices, wireless, relations_path=None):
+    try:
+        relations = read(relations_path, {}) if relations_path else {}
+    except (OSError, ValueError):
+        relations = {}
     with closing(sqlite3.connect(root / 'metrics.sqlite3', timeout=10)) as db:
         db.execute('PRAGMA journal_mode=WAL')
         db.execute('CREATE TABLE IF NOT EXISTS ports(device TEXT,port TEXT,at INTEGER,rx REAL,tx REAL,errors_in INTEGER,errors_out INTEGER,discards_in INTEGER,discards_out INTEGER,PRIMARY KEY(device,port,at))')
@@ -131,9 +137,11 @@ def history(root, devices, wireless):
                     if not ap.get('seenAt') or ap.get('retained'):
                         continue
                     at = int(datetime.fromisoformat(ap['seenAt']).timestamp())
-                    db.execute('INSERT OR IGNORE INTO aps VALUES(?,?,?,?,?,?,?)', (c['seriesKey'],ap['id'],at,ap.get('online'),ap.get('clients'),ap.get('rxBps'),ap.get('txBps')))
+                    db.execute('INSERT OR IGNORE INTO aps VALUES(?,?,?,?,?,?,?)', (c['seriesKey'],ap['id'],at,ap_health.observed_online(c,ap),ap.get('clients'),ap.get('rxBps'),ap.get('txBps')))
                     db.execute('INSERT OR REPLACE INTO series_labels VALUES(?,?,?,?,?,?)',('ap',c['seriesKey'],ap['id'],c['name'],ap['id'],at))
-            if shutil.disk_usage(root).free>5*2**30:
+            space = shutil.disk_usage(root).free>5*2**30
+            ap_health.save_speed(db, devices if space else [], relations)
+            if space:
                 trends.record(db,power.samples(devices))
             cutoff = int(time.time()) - 30 * 86400
             for table in ('ports','aps'):
@@ -192,7 +200,8 @@ def run(config, only=None, output=None, state_dir=None):
                 result['uptime'] = reader.get('1.3.6.1.2.1.1.3.0')
                 if not isinstance(result['uptime'], (float, int)):
                     raise ReadError('uptime unavailable')
-                result['interfaces'], result['seenAt'] = interfaces(reader, old, result['uptime'])
+                result['uptimeAt'] = now()
+                result['interfaces'], result['seenAt'] = interfaces(reader, old, result['uptime'], result['uptimeAt'])
                 expected = [spec for spec in specs if spec['profile'] in active]
                 for spec in specs:
                     if spec['profile'] not in active:
@@ -220,7 +229,7 @@ def run(config, only=None, output=None, state_dir=None):
             devices = list(pool.map(poll, targets))
         updated = {d['id']: d for d in devices}
         controllers = [normalize_wireless(d, old_wireless.get(d['id'])) for d in devices if d['kind'] in ('aruba-ac', 'h3c-ac')]
-        history(state, devices, controllers)
+        history(state, devices, controllers, None if only else cfg['output'])
         if not only:
             try:
                 position_history.capture(state,out,controllers)

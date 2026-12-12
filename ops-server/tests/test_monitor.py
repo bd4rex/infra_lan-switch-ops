@@ -68,7 +68,7 @@ class Rates(unittest.TestCase):
             self.assertNotEqual(get.call_args_list[0],get.call_args_list[2])
         with patch.object(fast_links.Reader,'request',side_effect=error) as get:
             self.assertFalse(fast_links.read_device(*args)[2])
-            self.assertEqual(get.call_count,2)
+            self.assertEqual(get.call_count,3)  # Two batches and a single retry across the device.
 
     def test_hour_and_expiry(self):
         db=sqlite3.connect(':memory:')
@@ -116,7 +116,7 @@ class Position(unittest.TestCase):
         src=dict(pollStatus='ok',observedAt=at,apiAt=at)
         feed=dict(generatedAt=at,devices=[dict(key='S',nativeId='n',sources={k:src for k in ('netdisco','librenms')})])
         loc=dict(seed='S',port='1',accessHint=True,reports=dict(netdisco=at,librenms=at))
-        candidate=dict(id='i',locations=[loc])
+        candidate=dict(id='i',locations=[loc],locationStatus='唯一接入口线索')
         args=(feed,[candidate],[dict(id='i',mac='02:00:00:00:00:01')],{'n':dict(name='switch')})
         self.assertEqual(len(list(positions.wired(*args,now))),1)
         self.assertFalse(list(positions.wired(*args,now+8000)))

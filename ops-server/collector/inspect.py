@@ -182,7 +182,8 @@ def poll(dev):
     row = unavailable(dev)
     if not isinstance(up, (int, float)):
         return row
-    row.update(on=1, up_s=int(up), quality='partial')
+    row.update(on=1, up_s=int(up), quality='partial',
+               uptimeAt=datetime.datetime.now().astimezone().isoformat(timespec='seconds'))
     cols = {}
     complete = {}
     for num, key in (('2', 'p'), ('7', 'a'), ('8', 'o'), ('14', 'i'), ('20', 'e')):
@@ -237,7 +238,7 @@ def db_open():
         pass
     cur.executescript(SCHEMA)
     fields={r[1] for r in con.execute("PRAGMA table_info(metrics)")}
-    for col in ("device_id","port_set","quality"):
+    for col in ("device_id","port_set","quality","uptime_at"):
         if col not in fields:
             con.execute("ALTER TABLE metrics ADD COLUMN "+col+" TEXT")
     con.execute("CREATE UNIQUE INDEX IF NOT EXISTS one_metric ON metrics(snap_id,n)")
@@ -256,11 +257,11 @@ def db_insert_snapshot(con, snap, rel):
         sid = con.execute('SELECT id FROM snapshots WHERE ts=?', (snap['ts'],)).fetchone()[0]
         return sid, False
     con.executemany(
-        'INSERT INTO metrics(snap_id,n,model,role,area,alive,up_s,ports,port_up,err_in,err_out,top,device_id,port_set,quality)'
-        ' VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        'INSERT INTO metrics(snap_id,n,model,role,area,alive,up_s,ports,port_up,err_in,err_out,top,device_id,port_set,quality,uptime_at)'
+        ' VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
         [(sid, d['n'], d.get('model'), d.get('role'), d.get('area'), d['on'],
           d.get('up_s'), d['ports'], d['port_up'], d['err_in'], d['err_out'],
-          json.dumps(d.get('top') or [], ensure_ascii=False),d.get('id'),d.get('portSet'),d.get('quality')) for d in snap['devices']])
+          json.dumps(d.get('top') or [], ensure_ascii=False),d.get('id'),d.get('portSet'),d.get('quality'),d.get('uptimeAt')) for d in snap['devices']])
     return sid, True
 
 def db_prev_metrics(con, sid):
@@ -270,15 +271,18 @@ def db_prev_metrics(con, sid):
     pid = row[0]
     ts = con.execute('SELECT ts FROM snapshots WHERE id=?', (pid,)).fetchone()[0]
     m = {}
-    for r in con.execute('SELECT n,alive,up_s,ports,port_up,err_in,err_out,device_id,port_set,quality FROM metrics WHERE snap_id=?', (pid,)):
-        m[r[0]] = dict(on=r[1], up_s=r[2], ports=r[3], port_up=r[4], err_in=r[5], err_out=r[6],id=r[7],portSet=r[8],quality=r[9])
+    for r in con.execute('SELECT n,alive,up_s,ports,port_up,err_in,err_out,device_id,port_set,quality,uptime_at FROM metrics WHERE snap_id=?', (pid,)):
+        m[r[0]] = dict(on=r[1], up_s=r[2], ports=r[3], port_up=r[4], err_in=r[5], err_out=r[6],id=r[7],portSet=r[8],quality=r[9],uptimeAt=r[10])
     return m, ts
 
-def adjacent(a, b):
+def interval_seconds(a, b):
     try:
-        return 0 < (datetime.datetime.fromisoformat(b)-datetime.datetime.fromisoformat(a)).total_seconds() <= 900
+        return (datetime.datetime.fromisoformat(b)-datetime.datetime.fromisoformat(a)).total_seconds()
     except (TypeError, ValueError):
-        return False
+        return None
+
+def adjacent(a, b):
+    return 0 < (interval_seconds(a, b) or 0) <= 900
 
 
 def same_ports(a, b):
@@ -286,7 +290,7 @@ def same_ports(a, b):
             and a.get('ports') == b.get('ports') and (b.get('ports') or 0) > 0)
 
 
-def observations(a, b):
+def observations(a, b, snapshot_seconds=None):
     if not a or a.get('id') != b.get('id'):
         return []
     if not b['on']:
@@ -295,7 +299,14 @@ def observations(a, b):
         return [('恢复应答','本轮重新建立计数基线')]
     if a.get('up_s') is None or b.get('up_s') is None:
         return []
-    if b['up_s'] < a['up_s']:
+    # A second reboot shortly after the previous one can increase sysUpTime.
+    # Use the GET times, not the end of a variable-length whole-site walk.
+    elapsed = interval_seconds(a.get('uptimeAt'), b.get('uptimeAt'))
+    if elapsed is not None and not 0 < elapsed <= 900:
+        return []
+    if (b['up_s'] < a['up_s'] or
+            (elapsed is not None and b['up_s'] - a['up_s'] + 5 < elapsed) or
+            (elapsed is None and snapshot_seconds is not None and b['up_s'] + 5 < snapshot_seconds)):
         return [('重启', '启动时长 %d → %d 秒' % (a['up_s'], b['up_s']))]
     if not same_ports(a,b):
         return []
@@ -318,9 +329,10 @@ def db_events(con, sid, ts, devices, prev, prev_ts=None):
     if prev_ts is None:
         rec = con.execute('SELECT ts FROM snapshots WHERE id<? ORDER BY id DESC LIMIT 1',(sid,)).fetchone()
         prev_ts = rec[0] if rec else None
-    if adjacent(prev_ts, ts):
+    seconds = interval_seconds(prev_ts, ts)
+    if seconds is not None and 0 < seconds <= 900:
         for b in devices:
-            rows.extend((sid,ts,b['n'],kind,detail) for kind,detail in observations((prev or {}).get(b['n']),b))
+            rows.extend((sid,ts,b['n'],kind,detail) for kind,detail in observations((prev or {}).get(b['n']),b,seconds))
     if rows:
         con.executemany('INSERT INTO events(snap_id,ts,device,type,detail) VALUES (?,?,?,?,?)', rows)
     return rows

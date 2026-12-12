@@ -62,6 +62,19 @@ def init(db):
     db.execute('CREATE TABLE IF NOT EXISTS rolled_days(day INTEGER PRIMARY KEY)')
 
 
+def block_size(kind):
+    return 1200 if kind=='uplink' else DAY
+
+
+def roll_day(db, day, kinds):
+    groups = {}
+    for sid,payload in db.execute('SELECT id,payload FROM detail_blocks WHERE start>=? AND start<? ORDER BY start',(day,day+DAY)):
+        groups.setdefault(sid,[]).extend(unpack(payload))
+    db.executemany('INSERT OR REPLACE INTO hour_blocks VALUES(?,?,?)',
+                   ((day,sid,pack(aggregate(kinds[sid],rows))) for sid,rows in groups.items()))
+    db.execute('INSERT OR IGNORE INTO rolled_days VALUES(?)',(day,))
+
+
 def record(db, samples, now=None):
     """Group a single poll into small blocks. Finalize only completed UTC days."""
     now = int(time.time() if now is None else now)
@@ -74,7 +87,7 @@ def record(db, samples, now=None):
         if key not in ids:
             ids[key] = db.execute('INSERT INTO signals(kind,device,port) VALUES (?,?,?)',key).lastrowid
         sid = ids[key]
-        window = 1200 if kind=='uplink' else DAY
+        window = block_size(kind)
         start = at // window * window
         prev = db.execute('SELECT payload FROM detail_blocks WHERE start=? AND id=?',(start,sid)).fetchone()
         rows = unpack(prev[0]) if prev else []
@@ -85,24 +98,24 @@ def record(db, samples, now=None):
     # Leave a full late-arrival window on each new day, even after a restart.
     today = (now-1800)//DAY*DAY
     last = db.execute('SELECT max(day) FROM rolled_days').fetchone()[0]
-    if last is None:
-        first = db.execute('SELECT min(start) FROM detail_blocks').fetchone()[0]
-        if first is None:
-            return
-        last = first//DAY*DAY-DAY
-    if last >= today-DAY:
+    if last is not None and last >= today-DAY:
         return
-    day = max(last+DAY, today-90*DAY)
-    groups = {}
-    for sid,payload in db.execute('SELECT id,payload FROM detail_blocks WHERE start>=? AND start<? ORDER BY start',(day,day+DAY)):
-        groups.setdefault(sid,[]).extend(unpack(payload))
+    # After an outage the last live day may still need its hourly summary even
+    # if its detail has expired. Seek only days with data, skipping empty gaps.
+    oldest = months_ago(today)
+    cursor = oldest if last is None else max(oldest,last+DAY)
     kinds = {sid:k[0] for k,sid in ids.items()}
-    db.executemany('INSERT OR REPLACE INTO hour_blocks VALUES(?,?,?)',
-                   [(day,sid,pack(aggregate(kinds[sid],rows))) for sid,rows in groups.items()])
-    db.execute('INSERT OR IGNORE INTO rolled_days VALUES(?)',(day,))
+    while cursor < today:
+        first = db.execute('SELECT min(start) FROM detail_blocks WHERE start>=? AND start<?',(cursor,today)).fetchone()[0]
+        if first is None:
+            break
+        day = first//DAY*DAY
+        roll_day(db,day,kinds)
+        cursor = day+DAY
+    db.execute('INSERT OR IGNORE INTO rolled_days VALUES(?)',(today-DAY,))
     db.execute('DELETE FROM detail_blocks WHERE start<?',(today-90*DAY,))
-    db.execute('DELETE FROM hour_blocks WHERE start<?',(months_ago(today),))
-    db.execute('DELETE FROM rolled_days WHERE day<?',(months_ago(today),))
+    db.execute('DELETE FROM hour_blocks WHERE start<?',(oldest,))
+    db.execute('DELETE FROM rolled_days WHERE day<?',(oldest,))
 
 
 def query(db, kind, device, port, hours, hourly, now=None):
@@ -115,20 +128,27 @@ def query(db, kind, device, port, hours, hourly, now=None):
         return []
     sid = found[0]
     rows = []
-    first = start//DAY*DAY
+    window = block_size(kind)
+    raw_start = start
     if hourly:
-        for at, blob in db.execute('SELECT start,payload FROM hour_blocks WHERE start>=? AND id=? ORDER BY start',(first,sid)):
-            rows.extend(unpack(blob))
-            first = at+DAY
+        for at, blob in db.execute('SELECT start,payload FROM hour_blocks WHERE id=? AND start BETWEEN ? AND ? ORDER BY start',
+                                   (sid,start//DAY*DAY,now//DAY*DAY)):
+            # A historical end may cut a finalized hour in half. Rebuild that
+            # part from detail when available, never count a later sample.
+            complete_until = min(at+DAY,(now+1)//HOUR*HOUR)
+            rows.extend(r for r in unpack(blob) if r[0]<complete_until)
+            raw_start = max(raw_start,complete_until)
     raw = []
-    for (blob,) in db.execute('SELECT payload FROM detail_blocks WHERE start>=? AND id=? ORDER BY start',(first,sid)):
-        raw.extend(unpack(blob))
+    if raw_start<=now:
+        for (blob,) in db.execute('SELECT payload FROM detail_blocks WHERE id=? AND start BETWEEN ? AND ? ORDER BY start',
+                                  (sid,raw_start//window*window,now//window*window)):
+            raw.extend(r for r in unpack(blob) if raw_start<=r[0]<=now)
     if not hourly:
-        return [dict(zip(('at',*FIELDS[kind]),r)) for r in raw if r[0]>=start]
+        return [dict(zip(('at',*FIELDS[kind]),r)) for r in raw]
     rows.extend(aggregate(kind,raw))
     points = []
     for at,total,*metrics in rows:
-        if at < start:
+        if not start<=at<=now:
             continue
         item = dict(at=at, samples=total)
         for name, vals in zip(FIELDS[kind],metrics):

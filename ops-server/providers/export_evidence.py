@@ -13,6 +13,7 @@ from datetime import datetime
 
 from adapters import EvidenceError, LocalAPI, librenms, netdisco
 from merge_evidence import PLATFORMS, aggregate
+from endpoint_search import build_index
 from sample import DASH, SITE, STATE, load, now, save
 
 OUT = DASH / "data/relations"
@@ -160,7 +161,11 @@ def run(cached=False, refresh_keys=None, campaign=None, finalize=False):
             if finalize:
                 freeze(folder,progress,summary,dict(schema=1,records=records),lookup)
         save(STATE / "normalized.json", cache)
-        save(STATE / "candidate-map.json", dict(generatedAt=at, items=lookup))
+        save(STATE / "candidate-map.json", dict(generatedAt=at, items=lookup,detailPath=summary['detailPath']))
+        # Use the existing site opt-in. Readers also check the generation and signature.
+        if (OUT / "endpoint-search.json").is_file():
+            index=build_index(lookup,at)
+            save(OUT/"endpoint-search.json",dict(index,detailPath=summary['detailPath']),0o644)
         save(OUT / "provider-evidence.json", summary, 0o644)
         # The summary references a completed immutable file. Retain recent versions for readers mid-request.
         protected = set(load(STATE / "protected-snapshots.json", []))

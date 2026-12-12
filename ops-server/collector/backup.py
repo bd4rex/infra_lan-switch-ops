@@ -12,9 +12,16 @@ import shutil
 import sqlite3
 import tarfile
 import tempfile
+import time
 
 ROOT = Path('/srv/ops-dashboard')
 KEEP = 14
+SNAPSHOT_ATTEMPTS = 3
+METRICS_STATE = Path('relations/metrics-state')
+
+
+class SnapshotMismatch(ValueError):
+    """A baseline export changed during the copy or disagrees with its database."""
 
 
 def digest(path):
@@ -34,36 +41,54 @@ def online_copy(src, dest):
         target.close()
 
 
-def verify(root):
-    for dbname, tables in [('data/ops.db', ('snapshots', 'metrics', 'events')),
-                           ('relations/metrics-state/metrics.sqlite3', ('ports', 'aps'))]:
-        con = sqlite3.connect((root/dbname).resolve().as_uri()+'?mode=ro&immutable=1', uri=True)
+def verify_snapshots(con, data):
+    # The collector exports a chronological suffix of snapshots in insertion
+    # order. Its INTEGER PRIMARY KEY id aliases rowid, including in old sets.
+    snaps = con.execute('SELECT p,ts FROM snapshots ORDER BY rowid').fetchall()
+    index = json.loads((data/'index.json').read_text(encoding='utf-8'))['snapshots']
+    if not index or [(s['p'],s['ts']) for s in index] != snaps[-len(index):]:
+        raise SnapshotMismatch('index and snapshot database differ')
+    for rel,_ in snaps:
+        if not re.fullmatch(r'history/\d{8}/snap-(?:\d{8}-)?\d{6}\.json', rel) or not (data/rel).is_file():
+            raise SnapshotMismatch('snapshot missing or unrecognized')
+    latest = json.loads((data/'latest.json').read_text(encoding='utf-8'))
+    for item in index[-3:]:
+        snapshot = json.loads((data/item['p']).read_text(encoding='utf-8'))
+        if snapshot.get('ts') != item['ts']:
+            raise SnapshotMismatch('recent snapshot identity mismatch')
+        if item['p']==index[-1]['p'] and latest!=snapshot:
+            raise SnapshotMismatch('latest export and most recent snapshot differ')
+    return len(snaps),len(index)
+
+
+def verify(root, data=None):
+    data = data or root/'data'
+    for dbpath, tables in [(data/'ops.db', ('snapshots', 'metrics', 'events')),
+                           (root/METRICS_STATE/'metrics.sqlite3', ('ports', 'aps'))]:
+        con = sqlite3.connect(dbpath.resolve().as_uri()+'?mode=ro&immutable=1', uri=True)
         try:
             if con.execute('PRAGMA quick_check').fetchone() != ('ok',):
                 raise ValueError('SQLite verification failed')
             for table in tables:
                 con.execute('SELECT 1 FROM '+table+' LIMIT 1')
             if 'snapshots' in tables:
-                snaps = dict(con.execute('SELECT p,ts FROM snapshots'))
-                index = json.loads((root/'data/index.json').read_text())['snapshots']
-                if not index or any(snaps.get(s['p']) != s['ts'] for s in index):
-                    raise ValueError('index and snapshot database differ')
-                for rel in snaps:
-                    if not re.fullmatch(r'history/\d{8}/snap-(?:\d{8}-)?\d{6}\.json', rel) or not (root/'data'/rel).is_file():
-                        raise ValueError('snapshot missing or unrecognized')
-                for item in index[-3:]:
-                    if json.loads((root/'data'/item['p']).read_text())['ts'] != item['ts']:
-                        raise ValueError('recent snapshot identity mismatch')
+                snaps,indexed = verify_snapshots(con,data)
         finally:
             con.close()
-    for path in ('relations/site/topology-edit.key','relations/site/.snmp-community','collector/targets.json',
-                 'relations/site.json','data/latest.json','data/wireless.json','data/telemetry.json','current/dashboard.html'):
-        if not (root/path).is_file() or not (root/path).stat().st_size:
-            raise ValueError('missing restore dependency: '+path)
-    graph = json.loads((root/'topology/current.json').read_text())
+    for path in (root/'relations/site/topology-edit.key',root/'relations/site/.snmp-community',root/'collector/targets.json',
+                 root/'relations/site.json',data/'wireless.json',data/'telemetry.json',root/'current/dashboard.html'):
+        if not path.is_file() or not path.stat().st_size:
+            raise ValueError('missing restore dependency: '+str(path))
+    graph = json.loads((root/'topology/current.json').read_text(encoding='utf-8'))
     if not graph.get('nodes'):
         raise ValueError('empty topology')
-    return {'snapshots':len(snaps),'indexed':len(index),'version':graph['version']}
+    return {'snapshots':snaps,'indexed':indexed,'version':graph['version']}
+
+
+def private_state(rel):
+    # The location database uses rollback journals. Also omit transient files
+    # from atomic publication of the short-lived access cache.
+    return rel.parent==METRICS_STATE and rel.name.startswith(('positions.sqlite3','access.json','tmp'))
 
 
 def restore(archive, destination):
@@ -85,9 +110,54 @@ def restore(archive, destination):
         for name, value in manifest.items():
             if digest(staged/name)!=value:
                 raise ValueError('file verification failed')
+        # An older archive might have caught a live rollback journal. Check
+        # its original digest first, then omit it from the restored set.
+        removed = False
+        for p in (staged/METRICS_STATE).glob('*'):
+            rel = p.relative_to(staged)
+            if p.is_file() and private_state(rel):
+                p.unlink()
+                manifest.pop(str(rel),None)
+                manifest.pop(rel.as_posix(),None)
+                removed = True
+        if removed:
+            (staged/'manifest.json').write_text(json.dumps(manifest,sort_keys=True))
         result=verify(staged)
         os.rename(staged,destination)
         return result
+
+
+def copy_files(base, stage, sub):
+    for p in (base/sub).rglob('*'):
+        rel=p.relative_to(base)
+        if (not p.is_file() or p.is_symlink() or '__pycache__' in rel.parts or private_state(rel)
+                or re.search(r'\.(?:db|sqlite3)(?:$|-)',p.name)
+                or p.name.endswith(('.lock','.log','.tmp','.pyc'))):
+            continue
+        dest=stage/rel
+        dest.parent.mkdir(parents=True,exist_ok=True)
+        shutil.copy2(p,dest)
+
+
+def stage_data(base, stage):
+    # inspect.py publishes latest.json, commits ops.db and then publishes the
+    # index. Retry just this tree, without blocking collection or re-copying
+    # the much larger metrics database. Each attempt starts in a clean tree.
+    for attempt in range(SNAPSHOT_ATTEMPTS):
+        with tempfile.TemporaryDirectory(dir=stage.parent) as tmp:
+            data=Path(tmp)/'data'
+            data.mkdir(mode=0o700)
+            try:
+                online_copy(base/'data/ops.db',data/'ops.db')
+                copy_files(base,Path(tmp),'data')
+                result=verify(stage,data)
+            except (SnapshotMismatch, FileNotFoundError):
+                if attempt+1 == SNAPSHOT_ATTEMPTS:
+                    raise
+            else:
+                os.rename(data,stage/'data')
+                return result
+        time.sleep(1)
 
 
 def backup(base=ROOT, stamp=None):
@@ -102,19 +172,12 @@ def backup(base=ROOT, stamp=None):
         stage=Path(tmp)/'stage'
         stage.mkdir(mode=0o700)
         # Never hard-link the mutable source databases or credentials.
-        for name in ('data/ops.db','relations/metrics-state/metrics.sqlite3'):
-            dest=stage/name
-            dest.parent.mkdir(parents=True,exist_ok=True)
-            online_copy(base/name,dest)
-        for sub in ('data','current','collector','relations','ui-server','topology'):
-            for p in (base/sub).rglob('*'):
-                if (not p.is_file() or p.is_symlink() or '__pycache__' in p.parts
-                    or p.name.endswith(('.db','.db-wal','.db-shm','.sqlite3','.sqlite3-shm','.sqlite3-wal','.lock','.log','.tmp','.pyc'))):
-                    continue
-                dest=stage/p.relative_to(base)
-                dest.parent.mkdir(parents=True,exist_ok=True)
-                shutil.copy2(p,dest)
-        result=verify(stage)
+        db=METRICS_STATE/'metrics.sqlite3'
+        (stage/db).parent.mkdir(parents=True,exist_ok=True)
+        online_copy(base/db,stage/db)
+        for sub in ('current','collector','relations','ui-server','topology'):
+            copy_files(base,stage,sub)
+        result=stage_data(base,stage)
         files=[p for p in stage.rglob('*') if p.is_file()]
         manifest={str(p.relative_to(stage)):digest(p) for p in files}
         (stage/'manifest.json').write_text(json.dumps(manifest,sort_keys=True))

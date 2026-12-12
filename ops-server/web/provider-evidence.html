@@ -6,6 +6,7 @@
     <title>来源核对 · 校园网络</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="relations.css" />
+    <script defer src="ops-model.js"></script><script defer src="access-model.js"></script>
     <script src="provider-evidence.js" defer></script>
     <style>
       .intro > div {
@@ -108,6 +109,7 @@
         <button id="refresh" type="button">刷新数据</button>
       </section>
       <p id="status" class="status" role="status">正在读取服务器结果…</p>
+      <details id="accessCoverage" class="panel" hidden><summary id="accessSummary"></summary><p class="small" id="accessTime"></p><div id="accessDevices" class="scroller" style="max-height:320px"></div></details>
       <section class="panel" id="investigation" hidden>
         <h2>新增标识定位复核</h2>
         <p id="investigationSummary"></p>
@@ -187,8 +189,8 @@
           ><label
             >观察方向<select id="direction">
               <option value="">全部方向</option>
-              <option value="edge">接入层单地址且两源同口</option>
-              <option value="unique">唯一交换机端口线索</option>
+              <option value="old">过期或待核的旧线索</option><option value="edge">当前接入方向</option>
+              <option value="unique">当前唯一接入方向</option>
                 <option value="wireless">无线 AP 关联</option>
               <option value="transit">互联、聚合或共享</option>
             </select></label

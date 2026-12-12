@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="locator.css" />
     <script src="ops-model.js" defer></script>
     <script src="shell.js" defer></script>
+    <script src="access-model.js" defer></script>
     <script src="locator.js" defer></script>
     <link rel="stylesheet" href="compact.css" />
   </head>
@@ -105,7 +106,7 @@
       </header>
       <p class="small">
         按完整 MAC
-        查询。无线来自关联表，有线只记录两源同时观察的接入方向。时间范围表示观测区间，无法证明连续在线。
+        查询。无线来自关联表，有线区分两源核对和连续两轮同口的单源方向。时间范围表示观测区间，无法证明连续在线。
       </p>
       <form id="traceForm" autocomplete="off">
         <label

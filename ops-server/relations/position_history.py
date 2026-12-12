@@ -37,7 +37,7 @@ def wired(feed, candidates, identities, nodes, now):
     names={r['id']:r.get('mac') for r in identities if r.get('mac')}
     seeds={r['key']:r for r in feed.get('devices',[])}
     for r in candidates:
-        if r.get('identityConflict') or not names.get(r['id']):
+        if r.get('locationStatus') != '唯一接入口线索' or r.get('identityConflict') or not names.get(r['id']):
             continue
         found=[]
         for loc in r.get('locations',[]):
@@ -77,7 +77,9 @@ def observations(controllers,out,now):
     path=feed.get('detailPath') or ''
     if re.fullmatch(r'data/relations/providers/candidates-[a-f0-9]{20}\.json',path):
         candidates=read(path.removeprefix('data/relations/')).get('records',[])
-        yield from wired(feed,candidates,read('endpoint-search.json').get('records',[]),nodes,now)
+        ids=read('endpoint-search.json')
+        if feed.get('generatedAt')==ids.get('generatedAt') and ids.get('detailPath')==path:
+            yield from wired(feed,candidates,ids.get('records',[]),nodes,now)
 
 
 def save(db, samples, now):
@@ -109,7 +111,7 @@ def save(db, samples, now):
         if last and at<=last[1]:
             continue
         db.execute('INSERT OR IGNORE INTO fixes VALUES(?,?,?,?,?)',(*key,at,site))
-        if last and last[2]==site and at-last[1]<=(1500 if key[1]=='wifi' else 7200):
+        if last and last[2]==site and at-last[1]<=(7200 if key[1]=='wired' else 1500):
             db.execute('UPDATE changes SET last=? WHERE k=? AND kind=? AND scope=? AND first=?',(at,*key,last[0]))
         else:
             db.execute('INSERT INTO changes VALUES(?,?,?,?,?,?)',(*key,at,at,site))

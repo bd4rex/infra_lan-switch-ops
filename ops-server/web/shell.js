@@ -10,6 +10,7 @@
     ["providers", "来源核对", "provider-evidence.html"],
   ];
   const networkLinks = [
+    ["ap-health", "AP 接入监测", "ap-health.html"],
     ["power", "PoE 供电", "power.html"],
     ["logical", "逻辑网络", "network.html#logical"],
     ["assets", "资产视图", "network.html#assets"],
@@ -35,6 +36,7 @@
     topology: "M9 3h6v5H9z M2 16h6v5H2z M16 16h6v5h-6z M12 8v4M5 16v-4h14v4",
     locate: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0zM15 15l6 6M7 10h6M10 7v6",
     devices: "M3 4h18v6H3z M3 14h18v6H3z M6 7h1M6 17h1M11 7h6M11 17h6",
+    "ap-health": "M2 9q10-10 20 0M5 12q7-7 14 0M12 15v5M8 20h8",
     power: "M14 2 4 14h7l-1 8 10-13h-7z",
     logical: "M12 3 2 8l10 5 10-5z M2 12l10 5 10-5M2 16l10 5 10-5",
     assets: "M3 5h18v14H3zM3 10h18M9 10v9M15 10v9",

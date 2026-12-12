@@ -20,6 +20,7 @@
 }
 .controller-card dl {
   display: grid;
+  flex-wrap: wrap;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   grid-column: 1/-1;
   gap: 16px;
@@ -124,4 +125,8 @@
 }
 .controller-card > .badge {
   align-self: start;
+}
+.page-actions a {
+  font-size: 12px;
+  white-space: nowrap;
 }

@@ -37,7 +37,13 @@
     $("scope").value = scope;
     const u = new URL(location.href);
     for (const key of ["device", "port"]) u.searchParams.delete(key);
-    if (group) u.searchParams.set("device", group.device.id);
+    u.searchParams.delete("group");
+    if (group) {
+      u.searchParams.set("device", group.device.id);
+      u.searchParams.set("group", group.id);
+    }
+    $("missingTarget").hidden = true;
+    first = false;
     history.replaceState(null, "", u);
     render();
   }
@@ -326,8 +332,26 @@
         .filter(Boolean)
         .join(" · ");
       $("time").textContent = "每 10 分钟 · " + date(a.value.generatedAt);
-      if (!chosen || (chosen !== "*" && !groups.some((g) => gid(g) === chosen)))
-        chosen = gid(groups.find((g) => g.device.id === chosen) || groups[0]);
+      const explicit = first && (params.has("device") || params.has("port"));
+      const requested = explicit
+        ? PowerModel.target(
+            groups,
+            params.get("device"),
+            params.get("port"),
+            params.get("group"),
+          )
+        : null;
+      if (
+        (explicit && !requested) ||
+        (!first && chosen !== "*" && !groups.some((g) => gid(g) === chosen))
+      ) {
+        $("missingTarget").hidden = false;
+        if ($("inspector").open) $("inspector").close();
+        chosen = "*";
+      } else if (requested) {
+        chosen = gid(requested.group);
+        $("missingTarget").hidden = true;
+      } else if (!chosen) chosen = groups[0] ? gid(groups[0]) : "*";
       const scroll = $("scroll").scrollTop;
       stats();
       render();
@@ -336,12 +360,9 @@
         $("groups")
           .querySelector(".chosen")
           ?.scrollIntoView({ block: "nearest", inline: "nearest" });
-        const row = visible.find(
-          (r) => r.p.index === params.get("port") && params.has("port"),
-        );
-        if (row) inspect(row.g, row.p);
+        if (requested?.port) inspect(requested.group, requested.port);
       }
-      first = false;
+      if (!explicit || requested) first = false;
     } catch {
       $("notice").hidden = false;
       $("notice").textContent = "本轮供电数据未取得，请稍后刷新。";
@@ -362,6 +383,8 @@
   }
   $("q").oninput = () => {
     chosen = "*";
+    first = false;
+    $("missingTarget").hidden = true;
     render();
   };
   $("scope").onchange = render;

@@ -26,8 +26,13 @@ class MetricReader(Reader):
                             quality[n] = 'partial' if output[n] else 'unavailable'
                             continue
                         rows, status = self.column(roots[n], limit=limit, repetitions=min(repetitions, 4))
-                        output[n].update(rows)
-                        quality[n] = status
+                        # column() starts at the root. Do not merge two walks:
+                        # rows can disappear while retrying an association table.
+                        if status == 'unavailable' and output[n]:
+                            quality[n] = 'partial'
+                        else:
+                            output[n] = rows
+                            quality[n] = status
                     break
                 if not values:
                     break

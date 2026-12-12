@@ -1,7 +1,7 @@
 """Normalize supported controller tables while preserving field source and original table quality."""
 from datetime import datetime
 import re
-from metric_math import counter_delta
+from metric_math import counter_delta, uptime_continuous
 
 
 def mac(value):
@@ -32,7 +32,7 @@ def index_prefix(index):
 
 def normalize_wireless(device, previous=None):
     tables = device.get('tables', {})
-    result = {k: device.get(k) for k in ('id', 'name', 'address', 'model', 'kind', 'status', 'seenAt', 'attemptedAt', 'uptime', 'retained')}
+    result = {k: device.get(k) for k in ('id', 'name', 'address', 'model', 'kind', 'status', 'seenAt', 'attemptedAt', 'uptime', 'uptimeAt', 'retained')}
     result.update(aps=[], radios=[], stations=[], coverage=[],seriesKey=device.get('seriesKey'))
     if previous and (previous.get('id')!=device.get('id') or previous.get('seriesKey')!=device.get('seriesKey')):
         previous=None
@@ -120,7 +120,10 @@ def normalize_wireless(device, previous=None):
     # No previous traffic, restart, missing field, or counter rollback -> no rate.
     old_radios={r['id']:r for r in (previous or {}).get('radios',[])}
 
-    restarted=bool(previous and isinstance(device.get('uptime'),(int,float)) and isinstance(previous.get('uptime'),(int,float)) and device['uptime']<previous['uptime'])
+    uptime_table = ap_table if aruba else 'hh3cDot11APSysInfoByAPIDEntry'
+    for ap in aps.values():
+        if ap.get('uptime') is not None:
+            ap['uptimeAt'] = tables.get(uptime_table,{}).get('at')
     for radio in radios.values():
         old=old_radios.get(radio['id'])
         for field,dest in [('rxBytes','rxBps'),('txBytes','txBps')]:
@@ -132,17 +135,19 @@ def normalize_wireless(device, previous=None):
             b=radio.get(prefix+'At')
             seconds=(datetime.fromisoformat(b)-datetime.fromisoformat(a)).total_seconds() if a and b else None
             reset=(ap.get('online') is not True or before.get('online') is not True or
-                   not isinstance(ap.get('uptime'),(int,float)) or not isinstance(before.get('uptime'),(int,float)) or
-                   ap['uptime']<before['uptime'] or (seconds and ap['uptime']+5<seconds))
-            delta,reason=counter_delta(old if valid else None,radio,field,seconds,restarted or reset)
+                   not uptime_continuous(before,ap,seconds) or
+                   not uptime_continuous(previous or {},device,seconds))
+            delta,reason=counter_delta(old if valid else None,radio,field,seconds,reset)
             radio[dest]=round(delta*8/seconds,2) if delta is not None else None
             radio[prefix+'Reason']=reason if radio[prefix+'Counter'] else '缺少同口径 64 位计数'
+    radio_complete = tables.get(radio_table,{}).get('status') == 'complete'
     for ap in aps.values():
         rs=[r for r in radios.values() if r.get('apId')==ap['id']]
-        if ap.get('clients') is None and rs and all(isinstance(r.get('clients'),int) for r in rs):
+        if (radio_complete and ap.get('clients') is None and rs and
+                all(type(r.get('clients')) is int and r['clients'] >= 0 for r in rs)):
             ap['clients']=sum(r['clients'] for r in rs)
         prior={r['id'] for r in old_radios.values() if r.get('apId')==ap['id']}
-        same=prior=={r['id'] for r in rs} and tables.get(radio_table,{}).get('status')=='complete'
+        same=prior=={r['id'] for r in rs} and radio_complete
         for field in ['rxBps','txBps']:
             ap[field]=round(sum(r[field] for r in rs),2) if same and rs and all(isinstance(r.get(field),(float,int)) for r in rs) else None
     complete=tables.get(ap_table,{}).get('status')=='complete'

@@ -8,13 +8,13 @@
     <link rel="stylesheet" href="shell.css" />
     <link rel="stylesheet" href="compact.css" />
     <link rel="stylesheet" href="network.css" />
-    <link rel="stylesheet" href="power.css?v=20261212-8" />
+    <link rel="stylesheet" href="power.css?v=20261212-16" />
     <script defer src="ops-model.js"></script>
     <script defer src="shell.js"></script>
     <script defer src="vendor/chart.umd.js"></script>
     <script defer src="charts.js"></script>
     <script defer src="power-model.js"></script>
-    <script defer src="power.js?v=20261212-8"></script>
+    <script defer src="power.js?v=20261212-16"></script>
   </head>
   <body data-page="power">
     <main id="main">
@@ -24,11 +24,15 @@
           <p>查看端口功率、交换机余量和受电设备状态</p>
         </div>
         <div class="page-actions">
+          <a href="ap-health.html">AP 接入监测 →</a>
           <span class="small"
             ><span id="time"></span><span id="capacity"></span></span
           ><button id="refresh">刷新</button>
         </div>
       </header>
+      <div class="status warn" id="missingTarget" role="alert" hidden>
+        指定交换机或端口未找到，可能缺测或标识已变化。下方仅列出可用记录，请重新选择。
+      </div>
       <div id="notice" class="status warn" role="alert" hidden></div>
       <section id="stats" class="metrics" aria-label="全网供电概况"></section>
       <div id="work">

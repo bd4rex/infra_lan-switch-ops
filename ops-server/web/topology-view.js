@@ -55,6 +55,11 @@
   dialog.innerHTML =
     '<form method="dialog"><h2 id="topologySaveTitle">保存拓扑位置与结构</h2><p class="small">当前位置按视图保存。设备离线仍保留节点，采集只更新状态与流量；每次保存保留上一版。</p><label>维护密钥<input type="password" id="topologyKey" autocomplete="off" required></label><label class="check"><input id="topologyConfirmed" type="checkbox">已按现场核对连接结构</label><p class="small">密钥位于服务器 relations/site/topology-edit.key，不会保存在浏览器。</p><p id="topologySaveError" role="alert"></p><div class="page-actions"><button type="button" id="cancelSave">取消</button><button type="button" id="confirmTopologySave" class="primary">保存</button></div></form>';
   document.body.append(dialog);
+  const review = document.createElement("div");
+  review.id = "topologyHintReview";
+  $("topologyConfirmed").closest("label").after(review);
+  let reviewed = [],
+    baseline = M.deviceLookup();
   function sourceName(n) {
     return (
       n?.sourceName ||
@@ -69,15 +74,14 @@
       .map((n) => ({
         id: n.id,
         name: n.name.startsWith("convergence_")
-          ? ((data.current?.devices || []).find((d) => d.n === n.name)?.area ||
+          ? (baseline(n.id, n.name)?.area ||
               n.name.replace("convergence_", "")) + "汇聚"
           : n.name,
         sourceName: n.name,
         address: n.address || "",
         role: n.role || "",
         tier: n.tier,
-        area:
-          (data.current?.devices || []).find((d) => d.n === n.name)?.area || "",
+        area: baseline(n.id, n.name)?.area || "",
         note: "",
       }));
     const ids = new Set(nodes.map((n) => n.id));
@@ -100,7 +104,7 @@
     };
   }
   function state(n) {
-    const b = (data.current?.devices || []).find((d) => d.n === sourceName(n));
+    const b = baseline(n.id, sourceName(n));
     if (!data.current || !M.fresh(data.current.ts) || !b)
       return { label: "状态待核", color: "#8c9db0", code: "unknown" };
     return b.on === 1
@@ -121,6 +125,36 @@
   function displayEdges() {
     return T.withHints(model, data.telemetry, fast?.hints);
   }
+  function hintTime(h) {
+    const minutes = M.age(h.observedAt);
+    if (!Number.isFinite(minutes) || minutes < -1) return "观测时间待核";
+    const elapsed =
+      minutes >= 1440
+        ? Math.floor(minutes / 1440) + " 天前"
+        : minutes >= 60
+          ? Math.floor(minutes / 60) + " 小时前"
+          : Math.floor(Math.max(0, minutes)) + " 分钟前";
+    return date(h.observedAt) + "（" + elapsed + "）";
+  }
+  function showReview() {
+    const confirmed = $("topologyConfirmed").checked;
+    const endpoint = (id, port) =>
+      esc(model.nodes.find((n) => n.id === id)?.name || id) +
+      " · " +
+      esc(port || "端口未登记");
+    reviewed = displayEdges().filter((e) => e.inferred);
+    review.innerHTML =
+      !confirmed || !reviewed.length
+        ? ""
+        : "<p>虚线仅表示推断。请逐条核对，保存逻辑连接不会自动配对物理成员。</p>" +
+          reviewed
+            .map(
+              (h) =>
+                `<label>${endpoint(h.a, h.aPort)} ↔ ${endpoint(h.b, h.bPort)}<small>${esc(h.label)} · ${esc(hintTime(h))} · ${h.vlans.length} 个 VLAN</small><select><option value="">请选择处理方式</option><option value="verified"${h.aPort && h.bPort ? "" : " disabled"}>已现场核对，保存这条逻辑连接</option><option value="omit">不纳入，确认后隐藏</option></select></label>`,
+            )
+            .join("");
+  }
+  $("topologyConfirmed").onchange = showReview;
   function openBranch(id) {
     detail(false);
     focus = id;
@@ -143,7 +177,11 @@
       });
       if (!response.ok) throw Error();
       const incoming = await response.json();
-      if (incoming.generatedAt !== fast?.generatedAt || !fast) {
+      if (
+        incoming.generatedAt !== fast?.generatedAt ||
+        !fast ||
+        JSON.stringify(incoming.hints) !== JSON.stringify(fast.hints)
+      ) {
         fast = incoming;
         data.onFast?.(incoming);
         if (model && !editing) draw(false);
@@ -253,10 +291,11 @@
       return {
         text:
           "聚合口推断 · " +
-          e.label +
+          (e.label || "方向线索") +
           " · " +
           e.vlans.length +
-          " 个 VLAN 学到控制器地址",
+          " 个 VLAN 学到控制器地址 · " +
+          hintTime(e),
         at: e.observedAt,
         live: false,
       };
@@ -416,6 +455,14 @@
       (fastCount && fastCount < shownGroups.length
         ? " · 其余 10 分钟或缺测"
         : "");
+    if (
+      fast &&
+      M.fresh(fast.generatedAt, 1.25) &&
+      (fast.failed || fast.skipped)
+    ) {
+      $("mapLegend").textContent +=
+        " · 快采未取得 " + fast.failed + " 口，未尝试 " + fast.skipped + " 口";
+    }
     renderLinks();
     const physical = shownGroups.reduce(
       (n, g) => n + (g.inferred ? 0 : g.count),
@@ -475,7 +522,16 @@
             g.status === "partial"
               ? g.up + "/" + g.count + " 已连接"
               : status[g.status];
-          const time = g.rapid ? fast?.generatedAt : g.observers[0]?.at;
+          const at = g.observers[0]?.at;
+          const time =
+            g.rapid && at
+              ? new Date(at).toLocaleTimeString("zh-CN", {
+                  hour12: false,
+                  timeZone: "Asia/Shanghai",
+                })
+              : at
+                ? date(at).slice(11, 19)
+                : "—";
           return (
             "<tr>" +
             cell("a") +
@@ -497,7 +553,7 @@
             '</td><td title="' +
             esc(sourceSummary(g)) +
             '">' +
-            (time ? esc(date(time).slice(11, 19)) : "—") +
+            esc(time) +
             "</td><td>" +
             esc(evidence(g).text) +
             "</td></tr>"
@@ -513,6 +569,7 @@
     const st = state(n),
       links = allGroups.filter((g) => g.a === id || g.b === id);
     const device = data.telemetry?.devices?.find((v) => v.id === id);
+    const inspected = baseline(id, sourceName(n));
     const more =
       (n.tier >= 1 && T.below(model, id).length && !editing && focus !== id
         ? '<button data-branch="' +
@@ -528,14 +585,14 @@
           device.poeCount +
           " 口 →</a>"
         : "") +
-      (device
+      (device && inspected
         ? '<button class="link-button" data-inspect="' +
-          esc(device.name) +
+          esc(inspected.n) +
           '">端口状态与流量 →</button>'
         : "");
     $("graphDetail").innerHTML =
       closeButton() +
-      `<h3>${esc(n.name)}</h3><span class="badge ${st.code === "up" ? "good" : st.code === "down" ? "danger" : "warning"}">${st.label}</span><dl><dt>管理地址</dt><dd class="mono">${esc(n.address || "未登记")}</dd><dt>区域 / 角色</dt><dd>${esc(n.area || "未登记")} · ${esc(n.role || "未登记")}</dd><dt>备注</dt><dd>${esc(n.note || "无")}</dd></dl><a href="other-devices.html?device=${encodeURIComponent(n.id)}">基础信息与终端位置 →</a><div>${more}</div><h3 style="margin-top:12px">相邻链路</h3>${links.map((g) => `<button class="link-button" data-link="${esc(g.id)}">${esc(g.a === id ? g.bNode.name : g.aNode.name)} · ${esc(g.spec)}</button>`).join("") || "<p>已登记节点保留，当前没有确认的连线。</p>"}${editing ? nodeEditor(n) : ""}`;
+      `<h3>${esc(n.name)}</h3><span class="badge ${st.code === "up" ? "good" : st.code === "down" ? "danger" : "warning"}">${st.label}</span><dl><dt>管理地址</dt><dd class="mono">${esc(n.address || "未登记")}</dd><dt>区域 / 角色</dt><dd>${esc(n.area || "未登记")} · ${esc(n.role || "未登记")}</dd><dt>备注</dt><dd>${esc(n.note || "无")}</dd></dl>${data.relations?.nodes?.some((row) => row.id === n.id) ? `<a href="other-devices.html?device=${encodeURIComponent(n.id)}">基础信息与终端位置 →</a>` : `<small>暂无该设备的定位记录</small>`}<div>${more}</div><h3 style="margin-top:12px">相邻链路</h3>${links.map((g) => `<button class="link-button" data-link="${esc(g.id)}">${esc(g.a === id ? g.bNode.name : g.aNode.name)} · ${esc(g.spec)}</button>`).join("") || "<p>已登记节点保留，当前没有确认的连线。</p>"}${editing ? nodeEditor(n) : ""}`;
     bindEditors();
   }
   function sourceSummary(g) {
@@ -568,7 +625,7 @@
     const ev = evidence(g);
     $("graphDetail").innerHTML =
       closeButton() +
-      `<h3>${esc(g.aNode.name)} ↔ ${esc(g.bNode.name)}</h3><p class="line-spec">${esc(g.spec)}${g.status === "partial" ? " · 部分成员断开" : g.status === "down" ? " · 接口报告断开" : ""}</p><div class="flow-readout"><span>${esc(g.aNode.name)} <span class="arrow">→</span> ${esc(g.bNode.name)}</span><strong>${T.flow(g.forward)}</strong></div><div class="flow-readout"><span>${esc(g.bNode.name)} <span class="arrow">→</span> ${esc(g.aNode.name)}</span><strong>${T.flow(g.reverse)}</strong></div><dl><dt>采样设备 / 端口 / 时间</dt><dd>${esc(sourceSummary(g))}</dd><dt>运行成员估算带宽 / 较高方向占用</dt><dd>${g.activeMbps ? T.speed(g.activeMbps) + " · " : ""}${Number.isFinite(g.utilization) ? esc(T.percent(g.utilization)) : "暂不能可靠估算"}</dd><dt>采样端新增错误 · 10 分钟</dt><dd>${g.errorDelta == null ? "未取得可比样本" : g.errorDelta}</dd><dt>结构依据</dt><dd>${esc(ev.text)} · ${date(ev.at)}</dd>${g.inferred ? `<dt>核心侧成员</dt><dd>${esc(g.members[0].raw.members.join("、"))}<br>VLAN ${esc(g.members[0].raw.vlans.join("、"))}。没有 LLDP 直连通告，物理口配对待现场确认。</dd>` : ""}<dt>说明</dt><dd>${g.count > 1 ? "两向分别汇总同一观察端的独立成员接口；没有把链路两端重复相加。" : "箭头指向接收端，数值为采样区间平均速率。"}</dd></dl><h3>成员与线路特征</h3>${g.members.map((m) => `<div class="link-member"><b>${esc(m.edge.aPort || "端口未登记")} ↔ ${esc(m.edge.bPort || "端口未登记")}</b><small>${esc(T.media[m.raw.medium] || "介质待确认")} · ${esc(m.raw.feature || m.raw.note || "无附加特征")}</small><button class="link-button" data-trend-group="${esc(g.id)}" data-trend-edge="${esc(m.raw.id)}">查看此接口历史</button>${editing && !g.inferred ? ` <button class="link-button" data-edit-edge="${esc(m.raw.id)}">修改端口 / 特征</button>` : ""}</div>`).join("")}<div id="linkTrend"></div>`;
+      `<h3>${esc(g.aNode.name)} ↔ ${esc(g.bNode.name)}</h3><p class="line-spec">${esc(g.spec)}${g.status === "partial" ? " · 部分成员断开" : g.status === "down" ? " · 接口报告断开" : ""}</p><div class="flow-readout"><span>${esc(g.aNode.name)} <span class="arrow">→</span> ${esc(g.bNode.name)}</span><strong>${T.flow(g.forward)}</strong></div><div class="flow-readout"><span>${esc(g.bNode.name)} <span class="arrow">→</span> ${esc(g.aNode.name)}</span><strong>${T.flow(g.reverse)}</strong></div><dl><dt>采样设备 / 端口 / 时间</dt><dd>${esc(sourceSummary(g))}</dd><dt>运行成员估算带宽 / 较高方向占用</dt><dd>${g.activeMbps ? T.speed(g.activeMbps) + " · " : ""}${Number.isFinite(g.utilization) ? esc(T.percent(g.utilization)) : "暂不能可靠估算"}</dd><dt>采样端新增错误 · 10 分钟</dt><dd>${g.errorDelta == null ? "未取得可比样本" : g.errorDelta}</dd><dt>结构依据</dt><dd>${esc(ev.text)}${ev.live || !g.inferred ? " · " + esc(date(ev.at)) : ""}</dd>${g.inferred ? `<dt>核心侧成员</dt><dd>${esc(Array.isArray(g.members[0].raw.members) ? g.members[0].raw.members.join("、") : "待核")}<br>VLAN ${esc(g.members[0].raw.vlans.join("、"))}。没有 LLDP 直连通告，物理口配对待现场确认。</dd>` : ""}<dt>说明</dt><dd>${g.count > 1 ? "两向分别汇总同一观察端的独立成员接口；没有把链路两端重复相加。" : "箭头指向接收端，数值为采样区间平均速率。"}</dd></dl><h3>成员与线路特征</h3>${g.members.map((m) => `<div class="link-member"><b>${esc(m.edge.aPort || "端口未登记")} ↔ ${esc(m.edge.bPort || "端口未登记")}</b><small>${esc(T.media[m.raw.medium] || "介质待确认")} · ${esc(m.raw.feature || m.raw.note || "无附加特征")}</small><button class="link-button" data-trend-group="${esc(g.id)}" data-trend-edge="${esc(m.raw.id)}">查看此接口历史</button>${editing && !g.inferred ? ` <button class="link-button" data-edit-edge="${esc(m.raw.id)}">修改端口 / 特征</button>` : ""}</div>`).join("")}<div id="linkTrend"></div>`;
     if (trend) $("linkTrend").replaceWith(trend);
     $("graphDetail").scrollTop = y;
   }
@@ -772,13 +829,15 @@
   }
   function update(next) {
     data = next;
+    baseline = M.deviceLookup(next.current?.devices);
     if (fast) data.onFast?.(fast);
     if (!fast) void pollFast();
     if (
       !model ||
+      (!dirty && !model.nodes.length && next.relations?.nodes?.length) ||
       (!dirty &&
         next.saved?.nodes?.length &&
-        next.saved.version !== model.version)
+        (!model.nodes.length || next.saved.version !== model.version))
     ) {
       model = clone(next.saved?.nodes?.length ? next.saved : draft());
       model.layouts = model.layouts || {};
@@ -948,6 +1007,7 @@
   };
   $("saveTopology").onclick = () => {
     $("topologyConfirmed").checked = !!model.confirmed;
+    showReview();
     $("topologySaveError").textContent = "";
     dialog.showModal();
   };
@@ -966,7 +1026,21 @@
     }
     $("confirmTopologySave").disabled = true;
     try {
-      const proposed = { ...model, confirmed: $("topologyConfirmed").checked };
+      const confirmed = $("topologyConfirmed").checked;
+      if (
+        confirmed &&
+        JSON.stringify(reviewed) !==
+          JSON.stringify(displayEdges().filter((e) => e.inferred))
+      ) {
+        showReview();
+        throw Error("推断连线已变化，请按最新记录重新核对。");
+      }
+      const proposed = T.proposal(
+        model,
+        confirmed,
+        reviewed,
+        [...review.querySelectorAll("select")].map((el) => el.value),
+      );
       const response = await fetch("api/topology", {
           method: "PUT",
           headers: {

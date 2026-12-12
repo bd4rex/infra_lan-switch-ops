@@ -54,15 +54,23 @@ def derive(meta, values, boot, stamp, prev):
     return current
 
 
-def read_device(target,credential,last,deadline):
+def read_device(target,credential,last,deadline,progress=None):
     ip,identifier,device,ports=target
     reader=Reader(ip,credential,timeout=.9,deadline=min(deadline,time.monotonic()+6))
     readings={}
+    if progress is not None:
+        progress['attempted']=0
     retries=0
     for i in range(0,len(ports),5):
+        if time.monotonic() >= reader.deadline:
+            break
         batch=ports[i:i+5]
+        if progress is not None:
+            progress['attempted']+=len(batch)
         oids=['1.3.6.1.2.1.1.3.0']+[root+p['index'] for p in batch for root in COLUMNS]
         # Retry just the failed batch once per device, never replay the whole poll.
+        reader.timeout=.9
+        values=None
         while True:
             try:
                 start=time.time()
@@ -72,9 +80,12 @@ def read_device(target,credential,last,deadline):
             except ReadError as exc:
                 if (str(exc)!='no validated response' or retries or
                         reader.deadline-time.monotonic()<1.25):
-                    return identifier,device,readings,len(ports),retries
+                    break
                 retries+=1
                 reader.timeout=1.25
+        # Leave a gap for this batch. A failed group must not starve later ports.
+        if values is None:
+            continue
         for k,p in enumerate(batch):
             pos=1+k*len(COLUMNS)
             item=derive(p,values[pos:pos+len(COLUMNS)],values[0],stamp,
@@ -97,8 +108,9 @@ def run():
         jobs=targets(cfg,read(root/'previous.json',{}),time.time())
         credential=Path(cfg['credentialFile']).read_text().rstrip('\r\n')
         last=read(root/'fast-state.json',{})
+        counts={t[1]:{} for t in jobs}
         with ThreadPoolExecutor(max_workers=3) as pool:
-            results=list(pool.map(lambda t:read_device(t,credential,last,started+8),jobs))
+            results=list(pool.map(lambda t:read_device(t,credential,last,started+8,counts[t[1]]),jobs))
         state={}
         devices=[]
         samples=[]
@@ -112,12 +124,15 @@ def run():
                 points.append(dict(at=at,**{k:p[k] for k in ('index','key','oper','speedMbps','rxBps','txBps','intervalSeconds')}))
                 rates=[round(p[k]) if p[k] is not None else None for k in ('rxBps','txBps')]
                 samples.append(('uplink',device,key,at,[*rates,p['oper'],p['speedMbps'],p['intervalSeconds']]))
-            devices.append(dict(id=ident,seriesKey=device,expected=count,retries=retries,ports=points))
+            tried=counts[ident]['attempted']
+            devices.append(dict(id=ident,seriesKey=device,expected=count,retries=retries,ports=points,
+                                failed=tried-len(points),skipped=count-tried))
         free=shutil.disk_usage(root).free
         publish(root/'fast-state.json',state,0o600)
         valid=sum(s[4][0] is not None and s[4][1] is not None for s in samples)
         status=dict(generatedAt=now(),period=30,expected=expected,read=len(samples),valid=valid,
-                    freeGiB=round(free/2**30,2),devices=devices)
+                    freeGiB=round(free/2**30,2),devices=devices,
+                    failed=sum(d['failed'] for d in devices),skipped=sum(d['skipped'] for d in devices))
         publish(root/'fast.json',status,0o600)
         if free>5*2**30 and samples:
             with closing(sqlite3.connect(root/'metrics.sqlite3',timeout=3)) as db,db:

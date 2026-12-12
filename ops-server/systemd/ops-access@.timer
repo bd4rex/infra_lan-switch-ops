@@ -1,0 +1,9 @@
+[Unit]
+Description=Access-layer FDB observations after detailed and reference jobs (%i)
+[Timer]
+OnCalendar=*-*-* *:07,17,27,37,47,57:32
+AccuracySec=1s
+Persistent=false
+Unit=ops-access@%i.service
+[Install]
+WantedBy=timers.target

@@ -9,7 +9,31 @@
   const fresh = (at, minutes = 25, now) =>
     age(at, now) >= -1 && age(at, now) <= minutes;
   const platform = (d) =>
-    !!d && (d.is_platform === true || /2930f/i.test(d.model || ""));
+    !!d &&
+    (d.plat === 1 ||
+      d.plat === true ||
+      d.is_platform === true ||
+      [d.model, d.n, d.name].some((s) => /2930f/i.test(s || "")));
+  // Names are only a fallback for snapshots taken before stable IDs were added.
+  function deviceLookup(rows = []) {
+    const byId = new Map(),
+      byName = new Map();
+    for (const d of rows) {
+      if (d.id) byId.set(d.id, d);
+      const name = d.n || d.name;
+      if (name) byName.set(name, byName.has(name) ? null : d);
+    }
+    return (id, name) => (id && byId.size ? byId.get(id) : byName.get(name));
+  }
+  function restarted(a, b, elapsed) {
+    if (!finite(a?.up_s) || !finite(b?.up_s)) return false;
+    const gain = b.up_s - a.up_s;
+    if (gain < 0) return true;
+    const measured = (Date.parse(b.uptimeAt) - Date.parse(a.uptimeAt)) / 1000;
+    return finite(measured)
+      ? gain + 5 < measured
+      : finite(elapsed) && b.up_s + 5 < elapsed;
+  }
   function comparable(a, b) {
     return (
       a &&
@@ -22,7 +46,7 @@
       finite(b.up_s)
     );
   }
-  function delta(a, b, key) {
+  function delta(a, b, key, elapsed) {
     if (
       !a ||
       !b ||
@@ -32,7 +56,7 @@
       !finite(b[key])
     )
       return null;
-    if (!comparable(a, b) || b.up_s < a.up_s) return null;
+    if (!comparable(a, b) || restarted(a, b, elapsed)) return null;
     if (
       ["err_in", "err_out"].includes(key) &&
       ["err_in", "err_out"].some(
@@ -43,9 +67,9 @@
     const n = b[key] - a[key];
     return n < 0 ? null : n;
   }
-  function changes(a, b) {
-    if (!a || !b || a.on !== 1 || b.on !== 1) return [];
-    if (finite(a.up_s) && finite(b.up_s) && b.up_s < a.up_s) return ["restart"];
+  function changes(a, b, elapsed) {
+    if (!a || !b || a.id !== b.id || a.on !== 1 || b.on !== 1) return [];
+    if (restarted(a, b, elapsed)) return ["restart"];
     if (!comparable(a, b)) return [];
     const list = [];
     if (
@@ -67,6 +91,10 @@
     const minutes = (Date.parse(b?.ts) - Date.parse(a?.ts)) / 60000;
     return Number.isFinite(minutes) && minutes > 0 && minutes <= 15;
   }
+  function timelyRead(a, b) {
+    const seconds = (Date.parse(b?.uptimeAt) - Date.parse(a?.uptimeAt)) / 1000;
+    return !finite(seconds) || (seconds > 0 && seconds <= 900);
+  }
   function state(b, a, old, snapshot, previous, earlier, now) {
     const make = (key, label, rank, tone, reasons = []) => ({
       key,
@@ -78,13 +106,26 @@
     if (!b || !fresh(snapshot?.ts, 25, now) || (b.on !== 0 && b.on !== 1))
       return make("unknown", "状态待更新", 1, "muted");
     if (b.on === 0) return make("offline", "不可达", 5, "danger");
-    if (!a || !contiguous(previous, snapshot))
+    if (!a || a.id !== b.id || !contiguous(previous, snapshot))
       return make("online", "在线 · 待比较", 0, "good");
     if (a.on === 0) return make("recovered", "恢复应答", 2, "info");
+    if (!timelyRead(a, b)) return make("online", "在线 · 待比较", 0, "info");
+    const elapsed = (Date.parse(snapshot.ts) - Date.parse(previous.ts)) / 1000;
+    if (restarted(a, b, elapsed))
+      return make("change", "本轮变化", 3, "warning", ["restart"]);
     if (!comparable(a, b) || b.quality === "partial" || a.quality === "partial")
       return make("online", "在线 · 待比较", 0, "info");
-    const list = changes(a, b);
-    const before = contiguous(earlier, previous) ? changes(old, a) : [];
+    const list = changes(a, b, elapsed);
+    const before =
+      contiguous(earlier, previous) &&
+      timelyRead(old, a) &&
+      old?.quality !== "partial"
+        ? changes(
+            old,
+            a,
+            (Date.parse(previous.ts) - Date.parse(earlier.ts)) / 1000,
+          )
+        : [];
     const persistent = list.some(
       (k) => ["err", "portdown"].includes(k) && before.includes(k),
     );
@@ -178,6 +219,89 @@
         ? hours + " 小时 " + (mins % 60) + " 分钟"
         : mins + " 分钟";
   }
+  // A controller can respond even when an individual wireless table timed out.
+  // Keep partial, positive counts as lower bounds. Only a complete read proves zero.
+  function wirelessCounts(controllers, failed = false, now = Date.now()) {
+    const metric = () => ({ value: null, complete: controllers.length > 0 });
+    const online = metric(),
+      offline = metric(),
+      associated = metric(),
+      radios = metric();
+    function add(result, count, complete) {
+      result.complete &&= complete;
+      if (complete || count > 0) result.value = (result.value ?? 0) + count;
+    }
+    for (const c of controllers) {
+      const aruba = c.kind === "aruba-ac";
+      const live = !failed && !c.retained && fresh(c.seenAt, 20, now);
+      function coverage(table, field) {
+        const t = c.coverage?.find((row) => row.table === table);
+        const status = field && t?.fields?.[field];
+        if (
+          !live ||
+          !t ||
+          !fresh(t.at || c.seenAt, 20, now) ||
+          !["complete", "partial", "limited"].includes(t.status) ||
+          (status && !["complete", "partial", "limited"].includes(status))
+        )
+          return "missing";
+        return t.status === "complete" && (!status || status === "complete")
+          ? "complete"
+          : "partial";
+      }
+      const ap = aruba
+        ? coverage("wlsxWlanAPEntry", "wlanAPStatus")
+        : coverage(
+            "hh3cDot11APObjectStatusEntry",
+            "hh3cDot11APOperationStatus",
+          );
+      const station = aruba
+        ? coverage("wlsxWlanStationEntry", "wlanStaIsAssociated")
+        : coverage("hh3cDot11StationAssociateEntry");
+      const radio = coverage(
+        aruba ? "wlsxWlanRadioEntry" : "hh3cDot11APRadioEntry",
+      );
+      const aps = ap === "missing" ? [] : c.aps || [];
+      const rows = station === "missing" ? [] : c.stations || [];
+      const apComplete =
+        ap === "complete" &&
+        aps.every((a) => a.retained || typeof a.online === "boolean");
+      add(
+        online,
+        aps.filter((a) => !a.retained && a.online === true).length,
+        apComplete,
+      );
+      add(
+        offline,
+        aps.filter(
+          (a) =>
+            a.online === false &&
+            (!a.retained || apComplete) &&
+            !["join", "joinConfirm", "download", "config"].includes(a.state),
+        ).length,
+        apComplete,
+      );
+      add(
+        associated,
+        rows.filter((s) => !s.retained && s.associated === true).length,
+        station === "complete" &&
+          rows.every((s) => !s.retained && typeof s.associated === "boolean"),
+      );
+      add(
+        radios,
+        radio === "missing" ? 0 : c.radios?.length || 0,
+        radio === "complete",
+      );
+    }
+    for (const m of [online, offline, associated, radios])
+      if (!m.complete && m.value === 0) m.value = null;
+    return { online, offline, associated, radios };
+  }
+  function wirelessTotal({ value, complete }, suffix = "") {
+    return value == null
+      ? "待核"
+      : value.toLocaleString("zh-CN") + suffix + (complete ? "" : "（部分）");
+  }
   // Only use an association count for a complete, unambiguous radio mapping.
   function radioLoads(c) {
     const out = new Map();
@@ -235,12 +359,16 @@
   const api = {
     feeds,
     radioLoads,
+    wirelessCounts,
+    wirelessTotal,
     duration,
     locationState,
     finite,
     age,
     fresh,
     platform,
+    deviceLookup,
+    restarted,
     delta,
     changes,
     contiguous,
