@@ -97,8 +97,10 @@ def build(campaign, publish_saved=False):
         progress["targetKeys"]
     ):
         raise ValueError("campaign not yet complete")
-    summary = load(DASH / "data/relations/provider-evidence.json")
-    detail = load(DASH / summary["detailPath"])
+    from campaign_receipt import sealed
+    summary,detail,private=sealed(folder,progress)
+    if progress["id"]!=campaign:
+        raise ValueError("campaign identity mismatch")
     before = load(folder / "before-summary.json")
     old = load(folder / "before-records.json")
     prev = {r["id"]: r for r in old["records"]}
@@ -107,7 +109,6 @@ def build(campaign, publish_saved=False):
         raise ValueError("summary has wrong scope")
     added = set(current) - set(prev)
     absent = set(prev) - set(current)
-    private = load(STATE / "candidate-map.json")["items"]
     past_private = load(folder / "candidate-map.json")["items"]
     identities = {(d["scope"], d["mac"]) for d in private.values()}
     oldids = {(d["scope"], d["mac"]) for d in past_private.values()}

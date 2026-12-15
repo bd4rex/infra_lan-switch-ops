@@ -1,0 +1,17 @@
+[Unit]
+Description=Registered campus access-port observations (%i)
+After=network-online.target
+[Service]
+Type=oneshot
+User=%i
+ExecStart=/usr/bin/python3 -B /srv/ops-dashboard/relations/access_watch.py
+WorkingDirectory=/srv/ops-dashboard/relations
+Nice=15
+TimeoutStartSec=145
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/srv/ops-dashboard/relations/metrics-state
+RestrictAddressFamilies=AF_INET AF_UNIX

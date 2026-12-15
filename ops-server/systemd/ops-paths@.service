@@ -1,0 +1,17 @@
+[Unit]
+Description=Campus switch membership, STP and route observations (%i)
+After=network-online.target
+[Service]
+Type=oneshot
+User=%i
+WorkingDirectory=/srv/ops-dashboard/relations
+ExecStart=/usr/bin/python3 -B /srv/ops-dashboard/relations/collect_paths.py
+Nice=15
+TimeoutStartSec=100
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/srv/ops-dashboard/relations/metrics-state
+RestrictAddressFamilies=AF_INET AF_UNIX

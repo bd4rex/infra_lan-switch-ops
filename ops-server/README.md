@@ -1,12 +1,18 @@
 # 运维服务器 · 基础巡检与扩展发现
 
-内网运维平台的服务器侧：只读 SNMP 巡检 → SQLite 持久化 → nginx 静态发布。
+内网运维平台的服务器侧：只读 SNMP 巡检 → SQLite 持久化 → nginx 发布。展示工作台提供终端定位、独立无线页、设备详细指标、历史曲线和现场固定拓扑；通过回环 API 读取轻量版本、概要、按需明细、维护拓扑与历史曲线。[新版界面与部署说明](UI.md)
+
+## 离线测试与运行质量
+
+在仓库根目录执行 `python3 -B ops-server/tests/run_all.py`，Windows 可使用 `python -B ops-server/tests/run_all.py` 配合 WSL。入口自动运行 Linux Python 测试、Node.js 测试与页面脚本语法检查。按功能复测见[测试目录说明](tests/README.md)。
+
+在工作台左栏打开「采集质量」和「链路中断」。支持最近 2 小时、24 小时和 7 天。时效和部署口径见[可靠性手册](RELIABILITY.md)。
 
 ## 基础巡检、关系发现与开源来源对照
 
-基础巡检沿用既有十分钟调度与每日备份。扩展发现使用自己的 systemd timer，每小时 04、34 分读取登记对象和被动邻居。两者分别加锁、记日志和发布结果。设备关系页面显示采集端、观察端、对端接口、取证方法、证据强度与采样时间。[关系判读、开源参考和部署说明](RELATIONSHIPS.md)
+基础巡检沿用既有十分钟调度与每日备份。扩展发现使用自己的 systemd timer，每小时 05 分 45 秒、35 分 45 秒读取登记对象和被动邻居。两者分别加锁、记日志和发布结果。设备关系页面显示采集端、观察端、对端接口、取证方法、证据强度与采样时间。[关系判读、开源参考和部署说明](RELATIONSHIPS.md)
 
-试点采集在每小时第 12、22、42、52 分各处理一个已登记的观察设备。Netdisco 查询活动节点，LibreNMS 提供接口、转发表和链路；页面保留原时间与管理域，按 VLAN、MAC 和端口交叉核对。[开源来源取数与维护](PROVIDERS.md)
+试点采集在每小时第 15、25、45、55 分的第 45 秒各处理一个已登记的观察设备。Netdisco 查询活动节点，LibreNMS 提供接口、转发表和链路；页面保留原时间与管理域，按 VLAN、MAC 和端口交叉核对。[开源来源取数与维护](PROVIDERS.md)
 
 ## 目录职责
 
@@ -16,9 +22,9 @@
 | `web/provider-evidence.html` | 试点样本、匹配记录与可追溯观察位置。 |
 | `collector/inspect.py` | 巡检主程序：SNMP 采集 → 入库 → 导出 index/rollup/events/health/latest → 快照明细 JSON |
 | `collector/targets.example.json` | 基础目标清单格式。实际 `targets.json` 仅在服务器本机维护。 |
-| `collector/backup.py` | 每日 SQLite 在线备份，保留 14 份，另拷贝导出层关键文件 |
+| `collector/backup.py` | 每日双库在线备份、快照及页面、配置、密钥和维护拓扑，保留 14 天的恢复集 |
 | `collector/make_topo.py` | 从盘点数据生成 `web/topo.json`（拓扑图数据源，变更拓扑后重跑） |
-| `web/dashboard.html` | 巡检看板单页（零后端，只 fetch 静态 JSON） |
+| `web/dashboard.html` | 巡检看板单页，使用版本清单、按需设备详情与历史 API |
 | `web/inventory.html` | 设备盘点页（查看器，支持 `?q=` 深链；由 dashboard 设备抽屉联动） |
 | 部署侧 `current/overview.html` | 独立保存的现场夜间报告。 |
 | 部署侧 `data/topo.json` | 历史盘点派生的布局，由现场数据生成。 |
@@ -45,9 +51,11 @@
 - 快照频率 10 分钟/轮；**保留 30000 份（约 6.9 个月）**，超限整目录删最旧一天并同步删库行
 - 表规模（6 个月）：snapshots ~3 万行、metrics ~270 万行、events 按实际
 - 磁盘估算：JSON ~720MB + DB ~300MB ≈ 1.1GB
-- 页面常驻只拉 index（近 3 天 432 份，~60KB）；长期趋势走 rollup（每天一行）
+- 页面常驻检查版本清单，仅重新读取变化的数据。基础索引覆盖近 432 份，长期趋势使用每日汇总。
 
 ## 恢复步骤（换机器/重建）
+
+完整工作台应先按[可靠性升级和恢复手册](RELIABILITY.md)在新目录还原。下列原基础模块步骤只适用于单独恢复既有基础巡检，需同时保留索引引用的逐轮 JSON。
 
 1. 装 nginx，放 `nginx/ops-dashboard.conf` 到 sites-available，软链 sites-enabled，`nginx -t && systemctl reload nginx`
 2. ufw 放行 8083（限 现场管理网段）

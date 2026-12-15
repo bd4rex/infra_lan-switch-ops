@@ -1,0 +1,15 @@
+[Unit]
+Description=Verify and retain private observer settings and history
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -B /var/lib/ops-observers/bin/backup_site.py
+UMask=0077
+PrivateNetwork=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+NoNewPrivileges=true
+ReadWritePaths=/var/backups/ops-dashboard
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=180

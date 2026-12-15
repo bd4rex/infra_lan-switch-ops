@@ -1,0 +1,1129 @@
+/* Shared workbench palette from shell.css. Keep the compact controls. */
+[hidden] {
+  display: none !important;
+}
+body.compact-app {
+  font-size: 13px;
+  line-height: 1.5;
+}
+.compact-app .app-shell {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+.compact-app .app-header {
+  position: relative;
+  top: auto;
+  margin: 0;
+  height: 42px;
+  padding: 0 16px;
+  gap: 12px;
+  border: 0;
+  background: var(--panel);
+}
+.compact-app .header-search {
+  max-width: 350px;
+  width: 34%;
+  gap: 5px;
+}
+.compact-app .header-search input {
+  height: 29px;
+  padding: 4px 9px;
+  font-size: 12px;
+}
+.compact-app .header-search button,
+.compact-app #themeToggle {
+  height: 28px;
+  padding: 3px 9px;
+  font-size: 12px;
+}
+body.compact-app > main {
+  margin: 0;
+  padding: 10px 16px 24px;
+  max-width: none;
+}
+body.compact-app > main > section,
+body.compact-app > main > div {
+  max-width: none;
+}
+.compact-app .legacy-header {
+  margin: 0;
+  padding: 14px 16px !important;
+}
+.compact-app .skip-link {
+  left: 12px;
+}
+.compact-app .eyebrow {
+  display: none;
+}
+.compact-app .page-heading {
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 8px;
+  min-height: 30px;
+}
+.compact-app h1 {
+  font-size: 20px;
+  letter-spacing: 0;
+  margin: 0;
+  line-height: 1.35;
+}
+.compact-app .page-heading > div:first-child {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.compact-app .page-heading p {
+  font-size: 11.5px;
+  margin: 0;
+  color: var(--dim);
+}
+.compact-app .page-actions {
+  gap: 8px;
+}
+.compact-app .page-actions button {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+.compact-app .page-actions .small {
+  display: inline;
+  font-size: 11px;
+}
+.compact-app h2 {
+  font-size: 15px;
+  margin-bottom: 8px;
+}
+.compact-app h3 {
+  font-size: 13px;
+}
+.compact-app button,
+.compact-app input,
+.compact-app select {
+  padding: 5px 9px;
+  border-radius: 4px;
+}
+.compact-app .card,
+.compact-app .panel {
+  padding: 12px;
+  border-radius: 6px;
+  box-shadow: none;
+}
+.compact-app .section-heading {
+  margin-bottom: 8px;
+}
+.compact-app .section-heading h2 {
+  margin: 0;
+}
+.compact-app .status {
+  font-size: 12px;
+  padding: 7px 10px;
+  margin: 6px 0;
+}
+.compact-app .badge,
+.compact-app .tag {
+  padding: 2px 6px;
+  font-size: 11px;
+  border-radius: 3px;
+}
+.compact-app .toolbar,
+.compact-app .controls {
+  gap: 8px;
+  margin: 7px 0 10px;
+}
+.compact-app .toolbar label,
+.compact-app .controls label {
+  font-size: 11px;
+  gap: 3px;
+}
+.compact-app .toolbar input[type="search"] {
+  width: 230px;
+}
+.compact-app table {
+  font-size: 12px;
+}
+.compact-app th,
+.compact-app td {
+  padding: 7px 10px;
+}
+.compact-app th {
+  font-size: 11.5px;
+}
+.compact-app td small {
+  font-size: 10.5px;
+}
+.compact-app .pager {
+  padding-top: 8px;
+}
+.compact-app .pager button {
+  padding: 4px 10px;
+}
+.compact-app .meta-grid {
+  gap: 10px 16px;
+  margin: 14px 0;
+}
+.compact-app .meta-grid dt {
+  font-size: 11px;
+}
+.compact-app .meta-grid dd {
+  margin-top: 2px;
+}
+.compact-app .app-foot {
+  font-size: 10.5px;
+  margin-top: 12px;
+}
+.compact-app[data-view="topology"] .app-foot {
+  display: none;
+}
+.compact-app .intro {
+  margin-bottom: 10px;
+}
+.compact-app .intro h1 {
+  font-size: 21px;
+}
+.compact-app .intro p {
+  font-size: 12px;
+  margin-top: 4px;
+}
+.compact-app .stats {
+  margin: 8px 0 12px;
+  gap: 8px;
+}
+.compact-app .stat {
+  padding: 9px 12px;
+}
+.compact-app .stat b {
+  font-size: 21px;
+}
+.compact-app .stat span {
+  font-size: 11px;
+}
+/* Inline status summary in place of the large headline cards. */
+.compact-app .metrics {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 4px 0 7px;
+}
+.compact-app .metric {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  width: auto;
+  flex: 1 1 160px;
+  padding: 5px 10px;
+  border-radius: 5px;
+  text-align: left;
+  min-width: 0;
+}
+.compact-app .metric-label {
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.compact-app .metric-value {
+  font-size: 18px !important;
+  line-height: 1.25;
+  letter-spacing: 0;
+  margin: 0;
+  white-space: nowrap;
+}
+.compact-app .metric-value small {
+  font-size: 11px;
+  margin-left: 2px;
+}
+.compact-app .metric-caption {
+  display: none;
+}
+.compact-app .locate-entry {
+  display: none;
+}
+.priority-groups {
+  display: flex !important;
+  gap: 7px !important;
+  margin: 5px 0 9px !important;
+  flex-wrap: wrap;
+}
+.priority-chip {
+  flex: 1 1 180px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  text-decoration: none;
+  color: var(--text);
+  font-size: 12px;
+}
+.priority-chip:hover {
+  border-color: var(--accent);
+}
+.priority-chip > span {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.priority-chip > b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.priority-chip small {
+  font-size: 10.5px;
+  color: var(--dim);
+  margin-left: auto;
+  white-space: nowrap;
+}
+.compact-app .overview-grid {
+  grid-template-columns: 1.5fr 1fr;
+  gap: 8px;
+  margin: 0;
+}
+.compact-app .attention-item {
+  padding: 7px 0;
+  font-size: 12px;
+  grid-template-columns: 78px minmax(80px, 1fr) minmax(120px, 1.6fr) auto;
+}
+.compact-app .attention-item > button:last-child {
+  grid-column: auto;
+  justify-self: auto;
+  border: 1px solid var(--line2);
+  padding: 3px 8px;
+}
+.compact-app .attention-observation {
+  font-size: 11px;
+}
+.compact-app .source-card {
+  display: block;
+}
+.compact-app .source-row {
+  font-size: 12px;
+  margin-bottom: 8px;
+}
+.compact-app .source-row small {
+  font-size: 10px;
+}
+.compact-app .recent-card {
+  margin-top: 8px;
+}
+.compact-app .recent-row {
+  padding: 6px 0;
+}
+.overview-more {
+  margin: 8px 0 0;
+}
+.overview-more > summary {
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+  padding: 5px 0;
+}
+.overview-more[open] > summary {
+  margin-bottom: 6px;
+}
+/* The graph is a work surface; the inspector floats above it without moving nodes. */
+.compact-app .graph-panel {
+  padding: 8px;
+  margin: 6px 0 8px;
+  border-radius: 6px;
+}
+.compact-app .graph-panel > .section-heading {
+  display: none;
+}
+.compact-app .graph-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 7px;
+  flex-wrap: wrap;
+}
+.compact-app .graph-tools label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.compact-app .graph-tools select,
+.compact-app .graph-tools input {
+  font-size: 12px;
+  padding: 4px 7px;
+  height: 28px;
+}
+.compact-app .graph-tools button {
+  font-size: 11.5px;
+  height: 28px;
+  padding: 3px 8px;
+  white-space: nowrap;
+}
+.compact-app .graph-search {
+  flex: 0 1 180px;
+  max-width: 180px;
+}
+.compact-app .graph-search input {
+  min-width: 0;
+  width: 100%;
+}
+.compact-app .graph-tools .check {
+  white-space: nowrap;
+  flex: none;
+}
+.compact-app .graph-tools .check input {
+  height: 14px;
+  width: 14px;
+}
+.compact-app .topology-maintain {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  border: 0;
+  padding: 0;
+  margin: 0 0 0 auto;
+}
+.compact-app .topology-maintain > span {
+  margin: 0;
+  font-size: 10.5px;
+}
+.compact-app .topology-maintain #topologyMode {
+  display: none;
+}
+.compact-app .topology-maintain #topologyMessage:empty {
+  display: none;
+}
+.compact-app .graph-layout,
+.compact-app .graph-layout.has-selection {
+  display: block;
+  position: relative;
+  overflow: hidden;
+  border-radius: 4px;
+}
+.compact-app #networkGraph {
+  height: calc(100dvh - 235px);
+  min-height: 320px;
+  background: var(--bg);
+}
+.compact-app #v-overview #networkGraph {
+  height: calc(100dvh - 285px);
+  min-height: 320px;
+}
+.compact-app #v-topology #networkGraph {
+  height: calc(100dvh - 195px);
+  min-height: 320px;
+}
+.compact-app .graph-layout > .graph-detail {
+  display: none;
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  width: 298px;
+  max-height: calc(100% - 20px);
+  overflow: auto;
+  border: 1px solid var(--line2);
+  background: var(--panel);
+  box-shadow: 0 6px 24px #0006;
+  border-radius: 5px;
+  padding: 12px;
+  z-index: 4;
+  font-size: 12px;
+}
+.compact-app .graph-layout.has-selection > .graph-detail {
+  display: block;
+}
+.compact-app .graph-detail h3 {
+  font-size: 14px;
+  margin: 0 0 8px;
+}
+.compact-app .graph-detail dt {
+  font-size: 10.5px;
+  margin-top: 7px;
+}
+.compact-app .graph-detail dd {
+  font-size: 12px;
+  margin: 2px 0 0;
+}
+.compact-app .graph-detail p {
+  font-size: 11px;
+  margin-bottom: 7px;
+}
+.compact-app .graph-detail button {
+  font-size: 11px;
+  padding: 4px 6px;
+  margin: 4px 0;
+}
+.compact-app .graph-detail .link-button {
+  border: 0;
+  padding: 1px 0;
+  background: none;
+}
+.compact-app .graph-detail label {
+  font-size: 11px;
+  margin: 6px 0;
+}
+.compact-app .graph-detail input,
+.compact-app .graph-detail select {
+  font-size: 12px;
+  width: 100%;
+}
+.compact-app .graph-footer {
+  gap: 8px;
+  font-size: 10.5px;
+  margin-top: 6px;
+  align-items: center;
+}
+.compact-app .graph-footer .legend-direction {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.compact-app .graph-footer .legend-direction b {
+  font-weight: 500;
+  color: var(--accent);
+}
+.compact-app .graph-table {
+  margin-top: 6px;
+  font-size: 11px;
+}
+.compact-app .graph-table summary {
+  font-size: 11px;
+}
+.compact-app .graph-tools #graphScope {
+  max-width: 140px;
+}
+.flow-readout {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+  padding: 5px 0;
+  font-size: 12px;
+}
+.flow-readout strong {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.flow-readout .arrow {
+  color: var(--accent);
+}
+.link-member {
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+  font-size: 11px;
+}
+.link-member small {
+  display: block;
+  font-size: 10px;
+}
+.line-spec {
+  color: var(--muted);
+  font-size: 11px;
+}
+.dirty-layout {
+  color: var(--warn) !important;
+}
+.diagram-help {
+  color: var(--dim);
+  font-size: 10.5px;
+}
+.position-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+/* Compact directory and wireless tables keep useful rows above the fold. */
+.compact-app .search-hero {
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  border-radius: 6px;
+}
+.compact-app .search-hero > label {
+  font-size: 12px;
+  margin-bottom: 5px;
+}
+.compact-app .search-hero input {
+  padding: 7px 10px;
+  font-size: 13px;
+}
+.compact-app .search-hero button {
+  padding: 6px 16px;
+  font-size: 12px;
+}
+.compact-app .search-hero p {
+  font-size: 10.5px;
+  margin: 6px 0 0;
+}
+.compact-app .locator-filters {
+  gap: 10px;
+  margin: 10px 0;
+}
+.compact-app .locator-layout {
+  gap: 10px;
+  grid-template-columns: minmax(245px, 0.8fr) minmax(0, 1.6fr);
+}
+.compact-app .locator-results {
+  padding: 10px 7px;
+}
+.compact-app .result-item {
+  padding: 9px 8px;
+  margin: 0;
+}
+.compact-app .result-top strong {
+  font-size: 12.5px;
+}
+.compact-app .result-item small {
+  font-size: 10.5px;
+  margin-top: 3px;
+}
+.compact-app .result-location {
+  font-size: 11.5px;
+  margin-top: 5px;
+}
+.compact-app .locator-detail {
+  top: 86px;
+  max-height: calc(100dvh - 100px);
+  padding: 14px;
+}
+.compact-app .locator-detail h2 {
+  font-size: 21px;
+}
+.compact-app .location-verdict {
+  padding: 10px;
+  margin: 12px 0;
+}
+.compact-app .location-verdict strong {
+  font-size: 14px;
+}
+.compact-app .location-item {
+  padding: 8px 0;
+}
+.compact-app .controller-grid {
+  display: flex;
+  gap: 8px;
+  margin: 9px 0;
+}
+.compact-app .controller-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+}
+.compact-app .controller-card h2 {
+  font-size: 14px;
+}
+.compact-app .controller-card p {
+  font-size: 10px;
+  margin: 2px 0 0;
+}
+.compact-app .controller-card > .badge {
+  align-self: center;
+  margin-left: auto;
+}
+.compact-app .controller-card dl {
+  display: flex;
+  gap: 16px;
+  border: 0;
+  padding: 0;
+  margin: 0 0 0 auto;
+}
+.compact-app .controller-card dt {
+  font-size: 10px;
+}
+.compact-app .controller-card dd {
+  font-size: 18px;
+  margin: 0;
+}
+.compact-app[data-page="wireless"] > .app-shell ~ main > .metrics {
+  display: none;
+}
+.compact-app .wireless-tabs {
+  gap: 20px;
+  margin: 10px 0 8px;
+}
+.compact-app .wireless-tabs button {
+  padding: 5px 3px 7px;
+  font-size: 12.5px;
+}
+.compact-app .device-dialog {
+  padding: 16px;
+  width: 620px;
+}
+.compact-app .drawer-head {
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+}
+.compact-app .drawer-head h2 {
+  font-size: 21px;
+}
+.compact-app .drawer-section {
+  margin-top: 16px;
+}
+.compact-app .drawer-actions {
+  margin: 12px 0;
+  gap: 6px;
+}
+.compact-app .telemetry-table {
+  padding: 8px 0;
+}
+@media (max-width: 1100px) {
+  .compact-app .priority-chip {
+    flex-basis: 170px;
+  }
+  .compact-app .priority-chip small {
+    display: none;
+  }
+  .compact-app .page-heading p {
+    display: none;
+  }
+  .compact-app .controller-card {
+    gap: 8px;
+  }
+  .compact-app .controller-card dl {
+    gap: 12px;
+  }
+  .compact-app .graph-tools .check {
+    font-size: 10.5px;
+  }
+  .compact-app .topology-maintain {
+    margin-left: 0;
+  }
+  .compact-app .graph-detail .meta-grid {
+    grid-template-columns: 1fr;
+  }
+  .compact-app .app-header {
+    padding-inline: 12px;
+  }
+}
+@media (max-width: 760px) {
+  .compact-app .app-header {
+    height: 40px;
+    gap: 7px;
+    padding-inline: 9px;
+  }
+  .compact-app .header-search {
+    width: auto;
+    max-width: none;
+    flex: 1;
+  }
+  body.compact-app > main {
+    padding: 9px 10px 18px;
+  }
+  .compact-app .legacy-header {
+    padding: 12px 10px !important;
+  }
+  .compact-app .page-heading {
+    margin-bottom: 6px;
+  }
+  .compact-app h1 {
+    font-size: 18px;
+  }
+  .compact-app .page-actions .small {
+    display: none;
+  }
+  .compact-app .metric {
+    flex: 1 1 145px;
+    padding: 5px 7px;
+  }
+  .compact-app .metric-value {
+    font-size: 16px !important;
+  }
+  .compact-app .metric-label {
+    font-size: 10.5px;
+  }
+  .compact-app .priority-chip {
+    flex: 1 1 140px;
+    padding: 5px 8px;
+    font-size: 11px;
+  }
+  .compact-app .overview-grid {
+    grid-template-columns: 1fr;
+  }
+  .compact-app .attention-item {
+    grid-template-columns: 72px 1fr auto;
+    gap: 7px;
+  }
+  .compact-app .attention-observation {
+    grid-column: 2/4;
+  }
+  .compact-app .attention-item > button:last-child {
+    grid-column: 3;
+    grid-row: auto;
+  }
+  .compact-app #v-overview #networkGraph {
+    height: calc(100dvh - 305px);
+    min-height: 320px;
+  }
+  .compact-app #v-topology #networkGraph {
+    height: calc(100dvh - 225px);
+    min-height: 320px;
+  }
+  .compact-app .graph-tools {
+    gap: 5px;
+  }
+  .compact-app .graph-search {
+    max-width: 150px;
+    flex-basis: 130px;
+  }
+  .compact-app .graph-tools label {
+    font-size: 10.5px;
+  }
+  .compact-app .graph-tools button {
+    font-size: 11px;
+  }
+  .compact-app .graph-layout > .graph-detail {
+    top: 8px;
+    right: 8px;
+    width: min(298px, calc(100% - 16px));
+    max-height: calc(100% - 16px);
+  }
+  .compact-app .controller-grid {
+    display: block;
+  }
+  .compact-app .controller-card {
+    margin-bottom: 6px;
+    gap: 9px;
+  }
+  .compact-app .controller-card dl {
+    gap: 14px;
+  }
+  .compact-app .controller-card dd {
+    font-size: 17px;
+  }
+  .compact-app .locator-layout {
+    grid-template-columns: 1fr;
+  }
+  .compact-app .locator-results {
+    max-height: 340px;
+    overflow: auto;
+  }
+  .compact-app .locator-detail {
+    position: static;
+    max-height: none;
+    padding: 12px;
+  }
+  .compact-app .toolbar label:has(input[type="search"]) {
+    width: auto;
+    flex: 1 1 190px;
+  }
+  .compact-app .toolbar input[type="search"] {
+    width: 100%;
+  }
+  .compact-app .device-dialog {
+    width: 100vw;
+    padding: 12px;
+  }
+  .compact-app .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .compact-app .source-row {
+    margin-bottom: 7px;
+  }
+}
+.compact-app .header-search input {
+  background: var(--panel2);
+  height: 31px;
+  border-radius: 6px;
+}
+.compact-app .metric,
+.compact-app .priority-chip {
+  border-radius: 6px;
+}
+.compact-app .priority-chip:hover {
+  color: var(--accent);
+}
+.compact-app .priority-chip small {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.compact-app .priority-chip[data-state="hardware"] b {
+  color: var(--warn);
+}
+.compact-app .page-heading p {
+  font-size: 12px;
+}
+.compact-app .metric-label,
+.compact-app .priority-chip {
+  font-size: 12.5px;
+}
+.compact-app .page-heading h1 {
+  font-weight: 650;
+}
+@media (max-width: 600px) {
+  .compact-app .metric-label,
+  .compact-app .priority-chip {
+    font-size: 11px;
+  }
+  .compact-app .header-search input {
+    min-width: 0;
+  }
+  .compact-app .priority-chip {
+    gap: 5px;
+  }
+  .compact-app .graph-tools label.graph-search {
+    max-width: none;
+  }
+}
+/* Full and icon-only widths are kept separate from the mobile drawer. */
+body.compact-app {
+  --rail: 168px;
+  --header-h: 49px;
+}
+body.compact-app.nav-mini {
+  --rail: 54px;
+}
+.compact-app .app-shell {
+  background: var(--panel);
+}
+.compact-app .app-sidebar {
+  width: var(--rail);
+  padding: 0 10px 9px;
+  z-index: 70;
+  gap: 10px;
+}
+.compact-app .app-brand {
+  gap: 9px;
+  padding: 13px 7px 7px;
+  font-size: 16px;
+  line-height: 1.4;
+}
+.compact-app .brand-mark {
+  width: 31px;
+  height: 34px;
+  font-size: 19px;
+  border-radius: 8px;
+}
+.compact-app .app-sidebar nav {
+  flex: 1;
+  scrollbar-width: thin;
+}
+.compact-app .nav-group {
+  margin: 4px 0 18px;
+}
+.compact-app .nav-label {
+  padding: 0 10px 6px;
+  font-size: 11px;
+}
+.compact-app .app-sidebar nav a {
+  gap: 10px;
+  font-size: 13.5px;
+  padding: 8px 11px;
+  margin: 2px 0;
+  min-height: 34px;
+  line-height: 19px;
+}
+.compact-app .app-sidebar nav svg {
+  flex-shrink: 0;
+}
+.compact-app .app-sidebar a.active {
+  background: color-mix(in srgb, var(--accent) 9%, var(--panel));
+  color: var(--accent);
+}
+.compact-app .sidebar-foot {
+  padding: 10px 10px 2px;
+  white-space: nowrap;
+}
+.compact-app .app-header {
+  height: var(--header-h);
+  margin-left: var(--rail);
+  gap: 10px;
+}
+.compact-app #navToggle {
+  display: inline-grid;
+  place-items: center;
+  width: 31px;
+  height: 31px;
+  padding: 0;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  flex: none;
+}
+.compact-app #navToggle:hover {
+  border-color: var(--line2);
+  color: var(--accent);
+  background: var(--panel2);
+}
+.compact-app #navToggle svg {
+  width: 20px;
+  height: 20px;
+}
+body.compact-app > main {
+  margin: 0 0 0 var(--rail);
+  padding: 10px 14px 14px;
+}
+.compact-app .locator-detail {
+  top: 60px;
+  max-height: calc(100dvh - 74px);
+}
+.nav-mini .app-sidebar {
+  padding-inline: 6px;
+}
+.nav-mini .app-brand {
+  justify-content: center;
+  padding-inline: 0;
+}
+.nav-mini .brand-name,
+.nav-mini .nav-label,
+.nav-mini nav a span,
+.nav-mini .sidebar-foot {
+  display: none;
+}
+.nav-mini .app-sidebar nav a {
+  justify-content: center;
+  padding-inline: 0;
+}
+.nav-mini .nav-group + .nav-group {
+  border-top: 1px solid var(--line);
+  padding-top: 9px;
+}
+.nav-mini .nav-group {
+  margin: 4px 0 9px;
+}
+.compact-app #navMask {
+  position: fixed;
+  inset: 0;
+  background: #0e1c3066;
+  z-index: 60;
+  border: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+}
+@media (max-width: 760px) {
+  body.compact-app {
+    --rail: 0px;
+    --header-h: 44px;
+  }
+  .compact-app .app-sidebar {
+    width: 190px;
+    display: none;
+  }
+  .compact-app.menu-open .app-sidebar {
+    display: flex;
+    transform: none;
+    visibility: visible;
+  }
+  body.compact-app > main {
+    padding: 8px;
+  }
+  .compact-app .app-header {
+    padding-inline: 8px;
+    gap: 6px;
+  }
+  .compact-app .header-search {
+    min-width: 0;
+  }
+  .compact-app .locator-detail {
+    max-height: none;
+  }
+}
+@media (max-height: 650px) {
+  .compact-app .app-sidebar nav a {
+    padding-block: 5px;
+    min-height: 30px;
+  }
+  .compact-app .nav-group {
+    margin-bottom: 9px;
+  }
+}
+.compact-app[data-page="locate"] .header-search {
+  display: none;
+}
+.compact-app[data-page="locate"] #themeToggle {
+  margin-left: auto;
+}
+.compact-app .locator-detail {
+  scroll-margin-top: 60px;
+}
+.compact-app .location-verdict .detail-links {
+  margin: 6px 0 0;
+}
+.compact-app .location-verdict .detail-links a {
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 13px;
+}
+.compact-app .location-verdict p {
+  font-size: 12px;
+  line-height: 1.45;
+}
+.compact-app .location-verdict strong {
+  font-size: 16px;
+}
+.compact-app .result-item small,
+.compact-app .meta-grid dt {
+  font-size: 11.5px;
+}
+.compact-app .meta-grid dd {
+  font-size: 13px;
+}
+.compact-app .priority-chip small {
+  font-size: 11px;
+}
+.compact-app .search-hero {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.compact-app .search-hero > label {
+  margin: 0;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.compact-app .search-hero > div {
+  flex: 1;
+}
+.compact-app .search-hero p {
+  font-size: 11px;
+  margin: 0;
+  max-width: 30%;
+}
+.compact-app .device-dialog::backdrop {
+  background: #14273f6b;
+}
+.compact-app .device-dialog .meta-grid {
+  gap: 7px 12px;
+  margin: 10px 0;
+}
+.compact-app .ap-radio small {
+  display: block;
+  margin-top: 5px;
+  line-height: 1.6;
+}
+@media (max-width: 1100px) {
+  .compact-app .search-hero p {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .compact-app.menu-open .app-sidebar {
+    top: 0;
+  }
+  .compact-app .search-hero {
+    display: block;
+  }
+  .compact-app .search-hero > label {
+    margin: 0 0 4px;
+  }
+  .compact-app .locator-detail {
+    max-height: none;
+  }
+  .compact-app button,
+  .compact-app select {
+    min-height: 32px;
+  }
+  .compact-app #pageContext {
+    display: block;
+  }
+  .compact-app .app-header:has(.header-search:not([hidden])) #pageContext {
+    display: none;
+  }
+  .compact-app[data-page="locate"] #pageContext {
+    display: inline !important;
+  }
+}

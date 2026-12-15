@@ -1,0 +1,248 @@
+body[data-page="network"] main {
+  max-width: none;
+}
+.catalog .catalog-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin: 0 0 10px;
+}
+.catalog-controls label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.catalog-controls label:first-child {
+  flex: 1 1 220px;
+  max-width: 370px;
+}
+.catalog-controls input {
+  width: 100%;
+}
+.catalog-controls select {
+  max-width: 180px;
+}
+.catalog-controls #count {
+  margin-left: auto;
+}
+.catalog .table-wrap {
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  max-height: calc(100dvh - 302px);
+  min-height: 186px;
+}
+.catalog table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  min-width: 830px;
+}
+.catalog tbody tr {
+  cursor: pointer;
+}
+.catalog tbody tr:hover,
+.catalog tbody tr:focus-within {
+  background: var(--panel2);
+}
+.catalog th {
+  position: sticky;
+  top: 0;
+  background: var(--panel2);
+  z-index: 1;
+  text-align: left;
+  white-space: nowrap;
+}
+.catalog td {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.catalog td small {
+  display: block;
+  margin-top: 2px;
+  line-height: 1.4;
+}
+.compact-app .catalog .item {
+  display: block;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  text-align: left;
+  font-size: 12.5px;
+  color: var(--blue);
+}
+.catalog .item:hover {
+  text-decoration: underline;
+}
+.compact-app .catalog .pager {
+  margin: 0;
+  gap: 12px;
+}
+.compact-app[data-page="network"] .metric {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  align-items: center;
+  flex-basis: 170px;
+}
+#stats small {
+  margin-left: auto;
+  font-size: 11px;
+}
+#stats b {
+  color: var(--accent);
+}
+.source-foot {
+  font-size: 12px;
+  color: var(--muted);
+  padding: 10px 1px;
+}
+#inspector {
+  max-height: 100dvh;
+  height: 100%;
+  overflow: auto;
+  margin: 0 0 0 auto;
+  color: var(--text);
+  background: var(--panel);
+}
+#info {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+#info h3 {
+  margin: 16px 0 6px;
+}
+#info ul {
+  padding: 0;
+  list-style: none;
+  margin: 0;
+}
+#info li {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+#info small {
+  display: block;
+  font-size: 12px;
+}
+#info details {
+  margin-top: 15px;
+}
+#info summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 600;
+  padding: 8px 0;
+}
+#info .meta-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+#itemTag {
+  margin: 3px 0;
+}
+@media (max-width: 1120px) {
+  #stats small {
+    display: none;
+  }
+  .catalog-controls select {
+    max-width: 147px;
+  }
+}
+@media (max-width: 760px) {
+  .compact-app[data-page="network"] .metric {
+    flex: 1 1 135px;
+    font-size: 11px;
+  }
+  .catalog .catalog-controls {
+    gap: 6px;
+  }
+  .catalog-controls label:first-child {
+    max-width: none;
+    flex-basis: 100%;
+  }
+  .catalog .table-wrap {
+    max-height: 55dvh;
+  }
+  .catalog td:first-child,
+  .catalog th:first-child {
+    position: sticky;
+    left: 0;
+    background: var(--panel);
+    width: 128px;
+    max-width: 128px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .catalog th:first-child {
+    z-index: 2;
+  }
+  #inspector {
+    width: 100%;
+    max-width: 100%;
+  }
+}
+.compact-app .matrix {
+  margin: 8px 0;
+  padding: 9px 12px;
+}
+.matrix summary {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+  cursor: pointer;
+}
+.matrix .table-wrap {
+  border: 1px solid var(--line);
+  max-height: 344px;
+  overflow: auto;
+}
+.matrix table {
+  min-width: 800px;
+  white-space: nowrap;
+}
+.matrix td:first-child {
+  font-weight: 600;
+}
+.matrix th,
+.matrix td {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.matrix td:first-child,
+.matrix th:first-child {
+  text-align: left;
+}
+.catalog tr:hover .item {
+  text-decoration: underline;
+}
+.compact-app[data-page="network"] .panel {
+  box-shadow: none;
+}
+.compact-app[data-page="network"] .catalog .source-foot {
+  color: var(--muted);
+}
+#inspector {
+  border: 0;
+  padding: 0 17px 20px;
+}
+#inspector .drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: sticky;
+  top: 0;
+  padding: 14px 0 10px;
+  gap: 10px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  z-index: 3;
+}
+#inspector .drawer-head h2 {
+  margin: 0;
+  font-size: 19px;
+}
+#inspector .drawer-head button {
+  white-space: nowrap;
+}

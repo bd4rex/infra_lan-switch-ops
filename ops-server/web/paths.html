@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>网络路径 · 校园网络</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="shell.css" />
+    <link rel="stylesheet" href="compact.css" />
+    <link rel="stylesheet" href="paths.css" />
+    <script defer src="ops-model.js"></script>
+    <script defer src="shell.js"></script>
+    <script defer src="topology-data.js"></script>
+    <script defer src="paths.js"></script>
+  </head>
+  <body data-page="paths">
+    <main id="main">
+      <header class="page-heading">
+        <h1>网络路径</h1>
+        <div class="page-actions">
+          <a href="dashboard.html#topology">链路拓扑图 →</a
+          ><span id="updated"></span>
+          <button type="button" id="refresh">刷新</button>
+        </div>
+      </header>
+      <nav class="path-tabs" aria-label="网络路径视图">
+        <a href="#physical">物理连接</a>
+        <a href="#vlan">VLAN</a>
+        <a href="#stp">生成树 STP</a>
+        <a href="#l3">网关与路由</a>
+        <a href="#policy">访问控制</a>
+      </nav>
+      <div id="notice" class="status warn" role="status" hidden></div>
+      <section aria-label="证据汇总" id="totals"></section>
+      <aside id="icmp" aria-label="已保存的 ICMP 观测" hidden></aside>
+      <div class="path-filters">
+        <input
+          id="query"
+          type="search"
+          placeholder="IP、MAC、VLAN、端口或设备名"
+          aria-label="搜索 IP、MAC、VLAN、端口或名称"
+          autocomplete="off"
+        />
+        <select id="domain" aria-label="选择管理域">
+          <option value="">全部管理域</option>
+        </select>
+        <select id="device" aria-label="选择设备">
+          <option value="">全部设备</option>
+        </select>
+        <select id="scope" aria-label="筛选记录"></select>
+        <button id="reset" type="button">重置</button>
+      </div>
+      <form
+        id="policyForm"
+        class="panel"
+        aria-label="按已登记的策略核对"
+        hidden
+      >
+        <div class="policy-fields">
+          <label
+            >源地址<input
+              type="text"
+              id="source"
+              placeholder="完整 IP"
+              autocomplete="off"
+              required
+          /></label>
+          <label
+            >目标地址<input
+              type="text"
+              id="destination"
+              placeholder="完整 IP"
+              autocomplete="off"
+              required
+          /></label>
+          <label
+            >协议<select id="protocol">
+              <option value="tcp">TCP</option>
+              <option value="udp">UDP</option>
+              <option value="icmp">ICMP</option>
+            </select></label
+          >
+          <label
+            >目标端口<input
+              type="text"
+              id="service"
+              placeholder="1–65535"
+              inputmode="numeric"
+              autocomplete="off"
+              required
+          /></label>
+          <label
+            >业务名称<input
+              type="text"
+              id="business"
+              list="services"
+              placeholder="选填"
+              maxlength="80"
+              autocomplete="off"
+          /></label>
+          <datalist id="services"></datalist>
+          <button id="check" class="primary" type="submit">核对策略</button>
+          <button id="clearPolicy" type="button">清空条件</button>
+        </div>
+        <p class="note">
+          仅向本工作台查询已登记的策略和验证记录，不向目标发送探测请求。未填业务名称时，只核对适用于全部业务的规则。
+        </p>
+        <div id="verdict" role="status"></div>
+      </form>
+      <section id="catalog" aria-labelledby="heading">
+        <div class="list-head">
+          <h2 id="heading"></h2>
+          <span id="count" role="status">正在读取观测记录…</span>
+          <button class="link-button" id="coverage" type="button">
+            查看采集覆盖
+          </button>
+        </div>
+        <p class="note" id="method"></p>
+        <div class="table-wrap" id="list">
+          <table>
+            <thead id="columns"></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <div class="pager">
+          <button type="button" id="prev" disabled>上一页</button>
+          <span id="pages"></span>
+          <button type="button" id="next" disabled>下一页</button>
+        </div>
+      </section>
+    </main>
+    <dialog id="detail" aria-labelledby="detailTitle">
+      <header>
+        <h2 id="detailTitle"></h2>
+        <button type="button" id="close">关闭</button>
+      </header>
+      <div id="detailBody"></div>
+    </dialog>
+  </body>
+</html>

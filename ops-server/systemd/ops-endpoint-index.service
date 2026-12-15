@@ -1,0 +1,13 @@
+[Unit]
+Description=Publish minimal campus endpoint lookup identities
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -B /srv/ops-dashboard/ui-server/publish_endpoint_index.py
+UMask=0077
+NoNewPrivileges=true
+PrivateNetwork=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/srv/ops-dashboard/data/relations
+TimeoutStartSec=20

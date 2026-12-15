@@ -17,3 +17,5 @@ __pycache__/
 /ops-server/providers/targets.json
 /ops-server/providers/*-api.json
 /ops-server/providers/admin-access.txt
+/ops-server/relations/metrics-state/
+/ops-server/topology/

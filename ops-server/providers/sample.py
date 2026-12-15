@@ -63,14 +63,16 @@ def budget():
     clock = datetime.now()
     side = (clock.minute % 10) * 60 + clock.second
     if (
-        side < 75
+        side < 330
         or locked(DASH / "collector/.inspect.lock")
         or locked(DASH / "relations/state/run.lock")
     ):
         return 0
-    # The original job runs every ten minutes; extension runs at :04/:34. Yield before either.
+    # The original job runs every ten minutes; extension runs at :05:45/:35:45. Yield before either.
+    if clock.minute%30 == 5 and clock.second==45:
+        return 0
     remain = 600 - side - 65
-    ext = (4 * 60 - (clock.minute % 30) * 60 - clock.second) % (30 * 60)
+    ext = (5 * 60 + 45 - (clock.minute % 30) * 60 - clock.second) % (30 * 60)
     return max(0, min(remain, ext - 45, 180))
 
 

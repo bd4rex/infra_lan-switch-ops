@@ -1,0 +1,8 @@
+[Unit]
+Description=Daily backup of the private observer configuration
+[Timer]
+OnCalendar=*-*-* 00:09:00
+AccuracySec=10s
+Persistent=false
+[Install]
+WantedBy=timers.target

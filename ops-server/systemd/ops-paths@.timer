@@ -1,0 +1,9 @@
+[Unit]
+Description=Observe registered network paths between collection windows (%i)
+[Timer]
+OnCalendar=*-*-* *:04,34:08
+AccuracySec=1s
+Persistent=false
+Unit=ops-paths@%i.service
+[Install]
+WantedBy=timers.target

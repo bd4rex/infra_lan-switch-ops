@@ -290,9 +290,15 @@ def main():
                     continue
                 record["batches"] += 1
                 flush()
-                jobs = [pool.submit(do_one, s) for s in ready[: arg.workers]]
-                for f in as_completed(jobs):
-                    f.result()
+                with (DASH/'relations/collection.lock').open('rb') as slot:
+                    try:
+                        fcntl.flock(slot,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        time.sleep(3)
+                        continue
+                    jobs = [pool.submit(do_one, s) for s in ready[: arg.workers]]
+                    for f in as_completed(jobs):
+                        f.result()
                 flush()
                 time.sleep(2)
         record["state"] = "complete"

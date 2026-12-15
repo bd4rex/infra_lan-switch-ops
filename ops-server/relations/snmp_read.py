@@ -143,10 +143,12 @@ class Reader:
                 sock.connect((self.address, 161))
                 sock.send(packet)
                 result = response(sock.recv(65535), request_id, self.auth)
+                local = sock.getsockname()[0]
         except OSError as exc:
             raise ReadError("no validated response") from exc
         if operation == "get" and [oid for oid, _ in result] != names:
             raise ReadError("variable bindings do not match")
+        self.local_address = local
         return result
 
     def get(self, oid):

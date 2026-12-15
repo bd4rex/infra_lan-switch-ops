@@ -47,21 +47,20 @@ function seedMap() {
 function renderSources() {
   const d = state.summary,
     m = d.counts || {};
+  if(!state.archived)m.nearBoth=state.rows.filter(r=>r.locations.some(l=>l.near)).length;
   ui('metrics').replaceChildren();
   for (const [field, name] of [
     ['keys', '按管理域与 VLAN 去重的地址'],
     ['unmatched', '待识别地址记录'],
-    ['nearBoth', '10 分钟内两源同口的地址'],
+    ['nearBoth', state.archived?'归档两源同时段':'当前两源同时段'],
     ['registeredIds', '匹配的登记外设'],
   ]) {
     const c = text('div', undefined, 'stat');
     c.append(text('span', name), text('b', num(m[field])));
     ui('metrics').append(c);
   }
-  ui('directionHint').textContent =
-    '有 ' +
-    num(m.accessHints) +
-    ' 个地址在接入层同一端口被两源于 10 分钟内记录，且该端口只见一个地址。这里保留端口方向，直连仍待独立核验。';
+  const eligible=state.rows.filter(r=>r.access).length;
+  ui('directionHint').textContent=state.archived ? '归档视图，时间按当轮回执判定。' : '两小时内双源唯一接入方向 '+eligible+' 条，过期或待核 '+Math.max(0,(m.accessHints||0)-eligible)+' 条。双源观测相差不超过 10 分钟，转发方向仍需核实。';
   const tb = ui('sourceRows');
   tb.replaceChildren();
   const nb = ui('neighbors');
@@ -185,6 +184,7 @@ function matches(r) {
   const locs = (r.locations || []).filter((l) => {
     if (seed && l.seed !== seed) return false;
     if (prov && !(prov === 'near' ? l.near : Object.hasOwn(l.reports, prov))) return false;
+    if(direction==='old')return l.wasHint&&!l.accessHint;
     if (direction === 'unique') return r.locationStatus === '唯一接入口线索' && l.accessHint;
     if (direction === 'edge') return l.accessHint;
     if (direction === 'wireless') return l.attachment === 'wireless';
@@ -230,7 +230,7 @@ function renderRecords() {
     );
     const src = [...new Set(r.locations.flatMap((v) => Object.keys(v.reports)))].map(platformLabel);
     const tally = text('td', src.join(' / '));
-    small(tally, r.locations.length + ' 个观察位置');
+    small(tally,r.access?'当前双源唯一方向':r.locations.some(l=>l.wasHint)?'旧线索待核':r.locations.length+' 个观察位置');
     tr.append(
       id,
       text('td', r.vlan ?? '待核'),
@@ -299,7 +299,7 @@ function showSelected(r) {
       text('td', date(l.reports.librenms)),
       text(
         'td',
-        l.near ? '10 分钟内同口' : Object.keys(l.reports).length === 2 ? '两源时刻或 VLAN 待对齐' : '单方记录',
+        !state.archived&&!l.current?'已过期 / 缺测':l.near ? '10 分钟内同口' : Object.keys(l.reports).length === 2 ? '两源时刻或 VLAN 待对齐' : '单方记录',
       ),
     );
     body.append(row);
@@ -312,6 +312,23 @@ async function read(url) {
   const r = await fetch(url, { cache: 'no-store' });
   if (!r.ok) throw Error('fetch');
   return r.json();
+}
+async function accessSummary(){
+  const host=ui('accessCoverage');
+  host.hidden=false;
+  try{
+    const feed=await read('api/access?summary=1');
+    ui('accessSummary').textContent=AccessModel.quality(feed);
+    ui('accessTime').textContent='接入层直接采样 · '+date(feed.generatedAt)+' · 与下方双源记录分别统计。连续同口须两轮一致，未核实直连。';
+    const t=text('table'),head=text('tr');
+    for(const k of ['设备','采集状态','动态学习条数','观测时间'])head.append(text('th',k));
+    t.append(head);
+    for(const s of feed.sources||[]){
+      const tr=text('tr'),cell=text('td');cell.append(anchor(s.id,s.name));
+      tr.append(cell,text('td',s.status==='complete'?'完整':s.reason||'采集不完整'),text('td',num(s.rows)),text('td',date(s.at)));t.append(tr);
+    }
+    ui('accessDevices').replaceChildren(t);
+  }catch{ui('accessSummary').textContent='接入层采样暂不可用';ui('accessDevices').replaceChildren();ui('accessTime').textContent='';}
 }
 async function refresh() {
   if (state.busy) return;
@@ -326,7 +343,7 @@ async function refresh() {
       !/^data\/relations\/providers\/candidates-[a-f0-9]{20}\.json$/.test(d.detailPath)
     )
       throw Error('invalid');
-    const detail = d.detailPath === state.detailFile ? { records: state.rows } : await read(d.detailPath);
+    const detail = d.detailPath === state.detailFile ? { records: state.raw } : await read(d.detailPath);
     if (!Array.isArray(detail.records)) throw Error('invalid');
     if (!state.summary) {
       const params = new URL(location.href).searchParams;
@@ -337,7 +354,10 @@ async function refresh() {
     }
     const chosen = ui('seed').value;
     state.summary = d;
-    state.rows = detail.records;
+    state.raw=detail.records;
+    state.archived=archived;
+    state.rows = archived ? detail.records : AccessModel.assess(detail.records,d);
+    if(!archived) void accessSummary();
     state.detailFile = d.detailPath;
     ui('seed').replaceChildren();
     option(ui('seed'), '', '全部设备');
@@ -440,6 +460,7 @@ async function campaignStatus() {
   }
 }
 campaignStatus();
+setInterval(()=>{if(!document.hidden&&!state.archived)refresh();},60000);
 setInterval(() => {
   if (!document.hidden) campaignStatus();
 }, 15000);

@@ -1,0 +1,334 @@
+#work {
+  display: grid;
+  grid-template-columns: clamp(215px, 20%, 310px) minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+#work .panel {
+  min-width: 0;
+  margin: 0;
+  padding: 11px;
+}
+#work h2 {
+  font-size: 16px;
+  margin: 0;
+}
+#work .row,
+.switch > span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+#work .row {
+  margin-bottom: 7px;
+  flex-wrap: wrap;
+}
+#groups {
+  max-height: calc(100dvh - 235px);
+  overflow: auto;
+  padding-right: 3px;
+}
+#stats .metric {
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+#stats button.metric:hover {
+  border-color: var(--accent);
+}
+#stats .metric.issue .metric-value {
+  color: var(--bad);
+}
+.compact-app .switch {
+  display: block;
+  font-size: 12px;
+  text-align: left;
+  padding: 7px 8px;
+  width: 100%;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  border-bottom-color: var(--line);
+  background: transparent;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+.compact-app .switch.chosen {
+  border-color: var(--accent);
+  background: var(--info-bg);
+}
+.compact-app .switch:hover {
+  background: var(--panel2);
+}
+.switch b {
+  max-width: 70%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.switch small {
+  font-size: 11px;
+}
+.bad-status {
+  color: var(--bad);
+}
+#work .meter {
+  background: var(--line);
+  height: 5px;
+  width: 100%;
+  border-radius: 3px;
+  overflow: hidden;
+  margin: 5px 0 3px;
+  display: block;
+}
+#work .meter i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent);
+}
+#work .meter.alert i {
+  background: var(--bad);
+}
+#budget {
+  background: var(--panel2);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 7px 10px;
+  margin-bottom: 9px;
+  line-height: 1.6;
+}
+#budget .row {
+  margin: 0;
+}
+#budget .values {
+  display: flex;
+  gap: 5px 18px;
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+#budget .values b {
+  font-size: 14px;
+  padding-left: 6px;
+  font-variant-numeric: tabular-nums;
+}
+#budget .meter {
+  height: 6px;
+}
+#budget .note {
+  color: var(--muted);
+  font-size: 11px;
+}
+#work .table-wrap {
+  max-height: calc(100dvh - 379px);
+  min-height: 238px;
+}
+#work table {
+  min-width: 730px;
+}
+#work th,
+#work td {
+  padding: 6px 8px;
+  font-size: 12px;
+}
+#work td small {
+  margin: 1px 0 0;
+  font-size: 11px;
+}
+#work .watts {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--accent);
+}
+#work .catalog .item {
+  padding: 0;
+  cursor: pointer;
+}
+#work .catalog-controls {
+  margin-bottom: 7px;
+}
+#work .source-foot {
+  font-size: 11.5px;
+  padding: 7px 0 0;
+}
+#work .table-wrap td:first-child {
+  position: sticky;
+  left: 0;
+  background: var(--panel);
+}
+#work .table-wrap th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+}
+#inspector .periods {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+#inspector .active {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--info-bg);
+}
+#inspector .plot {
+  position: relative;
+  height: 240px;
+  margin-top: 12px;
+}
+#inspector .drawer-head {
+  display: flex;
+  justify-content: space-between;
+}
+#inspector .meta-grid {
+  display: grid;
+  gap: 8px;
+}
+#inspector dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+#inspector dd {
+  margin: 2px 0;
+  font-variant-numeric: tabular-nums;
+}
+/* Use the actual usable width after sidebar and zoom, including inside a narrow window. */
+body[data-page="power"] #main {
+  container: power-main / inline-size;
+}
+#selectGroup {
+  display: none;
+}
+body[data-page="power"] #stats {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+body[data-page="power"] #stats .metric {
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1px 4px;
+  padding: 5px 8px;
+  font-variant-numeric: tabular-nums;
+}
+#stats .metric-value,
+#stats .metric-label {
+  white-space: normal;
+  max-width: 100%;
+  text-align: center;
+}
+@container power-main (max-width: 1120px) {
+  body[data-page="power"] #stats .metric {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    justify-content: center;
+    padding: 4px;
+  }
+  body[data-page="power"] #stats .metric-value {
+    font-size: 16px !important;
+  }
+  body[data-page="power"] #stats .metric-label {
+    font-size: 11px;
+  }
+}
+@container power-main (max-width: 990px) {
+  #work {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #work .table-wrap {
+    max-height: max(52dvh, calc(100dvh - 410px));
+  }
+  #work #switches {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 10px;
+  }
+  #switches > .row {
+    display: contents;
+  }
+  #switches #groups {
+    display: none;
+  }
+  #selectGroup {
+    display: block;
+    min-width: 0;
+    flex: 1;
+    max-width: 375px;
+  }
+  #switches #all {
+    order: 1;
+    margin-left: auto;
+  }
+}
+@container power-main (max-width: 675px) {
+  body[data-page="power"] #stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+  }
+  #work #switches {
+    gap: 6px;
+    padding: 6px 8px;
+  }
+  #switches > .row b {
+    display: none;
+  }
+  #selectGroup {
+    max-width: none;
+  }
+  #budget .values {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 2px;
+  }
+  #budget .values span {
+    white-space: nowrap;
+  }
+  #budget .values b {
+    font-size: 13px;
+  }
+  #budget .row {
+    display: block;
+  }
+  #budget .row span.note {
+    display: block;
+    text-wrap: pretty;
+  }
+  #budget .row span.note:last-child {
+    font-size: 11px;
+  }
+  #budget .note {
+    overflow-wrap: anywhere;
+  }
+  #work .catalog-controls label:first-child {
+    flex: 1 1 120px;
+  }
+  #work .catalog-controls {
+    gap: 4px;
+  }
+  #work .catalog-controls input,
+  #work .catalog-controls select {
+    font-size: 12px;
+    padding: 4px 5px;
+  }
+  #work .catalog-controls select {
+    width: 87px;
+  }
+  #work .catalog-controls button {
+    padding: 4px 7px;
+  }
+  #work th,
+  #work td {
+    padding: 5px;
+  }
+}
+@container power-main (max-width: 333px) {
+  body[data-page="power"] #stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #budget .values span {
+    white-space: normal;
+  }
+}
