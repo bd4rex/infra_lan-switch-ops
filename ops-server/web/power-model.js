@@ -15,8 +15,14 @@
     const nominalOnly = !finite(g.reportedCapacity) && capacity > 0;
     const ratio =
       finite(g.watts) && capacity > 0 ? (g.watts / capacity) * 100 : null;
-    const available = conflict || nominalOnly ? null
-      : zero ? 0 : capacity > 0 && finite(used) ? capacity - used : null;
+    const available =
+      conflict || nominalOnly
+        ? null
+        : zero
+          ? 0
+          : capacity > 0 && finite(used)
+            ? capacity - used
+            : null;
     const high =
       live && g.state === 1 && finite(ratio) && ratio >= (g.threshold || 80);
     const full = live && g.state === 1 && available != null && available <= 0;
@@ -30,7 +36,9 @@
       ratio,
       high,
       full,
-      attention: live && (high || full || conflict || (zero && g.state !== 2) || g.state === 3),
+      attention:
+        live &&
+        (high || full || conflict || (zero && g.state !== 2) || g.state === 3),
     };
   }
   function apStatus(peer) {
@@ -38,7 +46,8 @@
     if (peer.online) return peer.eventType === "leftRun" ? "运行" : "在线";
     return peer.eventType === "leftRun" ||
       ["join", "joinConfirm", "download", "config"].includes(peer.state)
-      ? "非运行" : "离线";
+      ? "非运行"
+      : "离线";
   }
   function status(p, live) {
     if (!live) return { label: "数据过期", tone: "muted", issues: [] };
@@ -54,7 +63,13 @@
     if (p.state === 3 && p.link === 2)
       issues.push(p.dataAdmin === 2 ? "供电中 · 数据口已禁用" : "有电无链路");
     if (p.state === 3 && p.watts === 0) issues.push("供电中读数为零");
-    if (p.link === 1 && finite(p.speed) && p.speed > 0 && p.speed < 1000 && p.peer?.verified)
+    if (
+      p.link === 1 &&
+      finite(p.speed) &&
+      p.speed > 0 &&
+      p.speed < 1000 &&
+      p.peer?.verified
+    )
       issues.push("AP 低于千兆");
     const state = apStatus(p.peer);
     if (p.state === 3 && (state === "离线" || state === "非运行"))
@@ -81,25 +96,36 @@
   function neighbors(rel, monitor, now = Date.now()) {
     const peers = new Map();
     const end = Math.floor(now / 1000);
-    const fresh = (at, mins) => finite(at) && at <= end && end - at <= mins * 60;
+    const fresh = (at, mins) =>
+      finite(at) && at <= end && end - at <= mins * 60;
     if (
       !fresh(seconds(rel?.finishedAt || rel?.observedAt), 65) ||
       !["completed", "partial"].includes(rel?.attempt?.status)
     )
       return peers;
     const nodes = new Map((rel.nodes || []).map((n) => [n.id, n]));
-    const addresses = new Map(), ports = new Map();
+    const addresses = new Map(),
+      ports = new Map();
     const add = (map, key, item) => map.set(key, map.has(key) ? null : item);
     for (const e of rel.edges || []) {
       const seen = seconds(e.seenAt);
-      if (e.current !== true || e.kind !== "lldp" || !fresh(seen, 65) || !e.aPort)
+      if (
+        e.current !== true ||
+        e.kind !== "lldp" ||
+        !fresh(seen, 65) ||
+        !e.aPort
+      )
         continue;
       const target = nodes.get(e.b);
       const address = M.mac(String(e.bPort || "").replace(/^MAC\s+/i, ""));
       const key = portKey(e.a, e.aPort);
       if (address) add(addresses, address, key);
-      const valid = target && !target.identityConflict && !nodes.get(e.a)?.identityConflict &&
-        !e.ambiguous && target.category !== "基础设备";
+      const valid =
+        target &&
+        !target.identityConflict &&
+        !nodes.get(e.a)?.identityConflict &&
+        !e.ambiguous &&
+        target.category !== "基础设备";
       add(ports, key, valid ? { target, address, seen } : null);
     }
     // The current PoE page consumes the same server-side identity checks and
@@ -117,13 +143,24 @@
       for (const c of monitor?.controllers || []) {
         for (const ap of c.aps || []) {
           const address = M.mac(ap.mac);
-          if (!address || /^0+$/.test(address) || (parseInt(address.slice(0, 2), 16) & 1)) continue;
-          const live = !c.retained && !ap.retained && fresh(seconds(c.seenAt), 20) &&
+          if (
+            !address ||
+            /^0+$/.test(address) ||
+            parseInt(address.slice(0, 2), 16) & 1
+          )
+            continue;
+          const live =
+            !c.retained &&
+            !ap.retained &&
+            fresh(seconds(c.seenAt), 20) &&
             fresh(seconds(ap.seenAt || c.seenAt), 20);
           add(legacy, address, {
-            name: ap.name, controller: live ? c.name : null,
+            name: ap.name,
+            controller: live ? c.name : null,
             eventType: c.kind === "h3c-ac" ? "leftRun" : "offline",
-            online: live ? ap.online : null, state: ap.state, clients: live ? ap.clients : null,
+            online: live ? ap.online : null,
+            state: ap.state,
+            clients: live ? ap.clients : null,
           });
         }
       }
@@ -137,16 +174,29 @@
       const plain = { name: target.name, source: "LLDP 邻居" };
       const row = matches.get(key);
       if (row && row.lldpAt === seen) {
-        if (row.peerVerified && address && address === M.mac(row.mac) &&
-            row.apCurrent && fresh(seconds(row.seenAt), 20) && fresh(row.portAt, 20)) {
+        if (
+          row.peerVerified &&
+          (address
+            ? address === M.mac(row.mac)
+            : row.peerNodeId &&
+              row.peerNodeId === target.id &&
+              M.mac(row.mac)) &&
+          row.apCurrent &&
+          fresh(seconds(row.seenAt), 20) &&
+          fresh(row.portAt, 20)
+        ) {
           peers.set(key, { ...row, verified: true, source: row.basis });
         } else {
           peers.set(key, { ...plain, source: row.speedReason || row.basis });
         }
       } else {
         const ap = legacy.get(address);
-        peers.set(key, ap && !/打印机|IP 电话|printer/i.test(target.role || "")
-          ? { ...ap, source: "LLDP 与 AP 地址匹配" } : plain);
+        peers.set(
+          key,
+          ap && !/打印机|IP 电话|printer/i.test(target.role || "")
+            ? { ...ap, source: "LLDP 与 AP 地址匹配" }
+            : plain,
+        );
       }
     }
     return peers;
@@ -165,10 +215,14 @@
           .filter((p) => !raw.id || p.group === raw.id)
           .map((p) => {
             let peer = peers.get(portKey(d.id, p.name));
-            if (peer?.verified &&
-                (!live || peer.portAt !== seconds(d.seenAt) ||
-                 peer.index !== String(p.index) || peer.deviceKey !== d.seriesKey ||
-                 peer.portKey !== p.key))
+            if (
+              peer?.verified &&
+              (!live ||
+                peer.portAt !== seconds(d.seenAt) ||
+                peer.index !== String(p.index) ||
+                peer.deviceKey !== d.seriesKey ||
+                peer.portKey !== p.key)
+            )
               peer = { name: peer.name, source: "采样不一致，等待刷新" };
             const v = { ...p, peer };
             return { ...v, ...status(v, live) };

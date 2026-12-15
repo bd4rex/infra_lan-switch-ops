@@ -19,6 +19,7 @@ from urllib.parse import urlparse, parse_qs
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'relations'))
 import ap_health
+import path_policy
 import quality_view
 import position_history
 import trends
@@ -69,7 +70,7 @@ def telemetry(ident=None):
                 if d.get('power'):
                     item['poeCount']=len(d['power']['ports'])
                 item['summaryOnly']=True
-                cols=('index','name','alias','speedMbps','oper','rxBps','txBps','deltaInErrors','deltaOutErrors','seriesKey')
+                cols=('index','name','alias','speedMbps','admin','oper','rxBps','txBps','deltaInErrors','deltaOutErrors','seriesKey')
                 item['interfaces']={'rows':[{k:p[k] for k in cols if k in p} for p in d.get('interfaces',{}).get('rows',[])]}
                 item['tables']={'dot3adAggPortEntry':{'rows':[
                     {'index':r['index'],'values':{'dot3adAggPortAttachedAggID':r['values'].get('dot3adAggPortAttachedAggID')}}
@@ -196,6 +197,133 @@ def access_feed(summary=False):
     if summary or time.time()-position_history.epoch(data.get('generatedAt'))>1200:
         data.pop('records',None)
     return data
+
+
+def optional_json(path):
+    try:
+        return json.loads(path.read_text(encoding='utf-8-sig'))
+    except (ValueError,OSError):
+        return {}
+
+
+def policy_inventory():
+    path=KEY_FILE.parent/'path-policy.json'
+    if not path.is_file():
+        return None
+    return optional_json(path) or {}
+
+
+def ap_check():
+    return optional_json(METRICS_DB.parent/'ap-check.json')
+
+
+def ping_fact(report,query=None):
+    # Preserve the original test timestamp. Do not send packets in response to a web request.
+    rows=[v for v in report.get('rows',[]) if v.get('online') is True and
+          v.get('smallSent') and v.get('largeSent') and
+          v.get('smallMiss') is not None and v.get('largeMiss') is not None]
+    if not rows:
+        return None
+    if query is not None:
+        if (query.get('source')!=report.get('source') or query.get('protocol')!='icmp'
+                or query.get('service')):
+            return None
+        found=[v for v in rows if v.get('ip')==query.get('destination')]
+        if len(found)!=1:
+            return None
+        row=found[0]
+        return {k:row.get(k) for k in ('name','at','smallSent','smallMiss','largeSent','largeMiss','reAt','reSmallSent','reSmallMiss','reLargeSent','reLargeMiss')}
+    answers=[r for r in rows if r['smallMiss']<r['smallSent'] or r['largeMiss']<r['largeSent']]
+    example=next((r for r in answers if r.get('verdict')=='正常'),{})
+    return dict(source=report.get('source'),endedAt=report.get('endedAt'),targets=len(rows),
+                repeated=sum(v.get('verdict')=='复测仍丢包' for v in rows),replies=len(answers),example=example.get('ip'),exampleName=example.get('name'))
+
+
+def management_observations(devices, query=None, now=None):
+    # Use the local socket of an existing validated poll, never a caller-supplied target.
+    end=time.time() if now is None else now
+    valid=[dict(source=d['collectorAddress'],destination=d['address'],name=d['name'],at=d['uptimeAt'])
+           for d in devices if d.get('collectorAddress') and d.get('address') and d.get('name')
+           and d.get('status') in ('complete','partial') and not d.get('retained')
+           and 0<=end-position_history.epoch(d.get('uptimeAt'))<=1200]
+    if query is None:
+        return valid
+    if query.get('protocol')!='udp' or str(query.get('port'))!='161' or str(query.get('service') or '').lower() not in ('','snmp'):
+        return None
+    matches=[v for v in valid if query.get('source')==v['source'] and query.get('destination')==v['destination']]
+    return matches[0] if len(matches)==1 else None
+
+
+def paths_view():
+    now=time.time()
+    def fresh(at,seconds=1200):
+        t=position_history.epoch(at)
+        return t>0 and 0<=now-t<=seconds
+    snapshot=optional_json(METRICS_DB.parent/'paths.json')
+    native=optional_json(DATA/'relations/other-devices.json')
+    wireless=optional_json(DATA/'wireless.json')
+    nodes={n['id']:n for n in native.get('nodes',[])}
+    info={'coverage':[],'gateways':[],'endpoints':[],'optics':[],'routeStatus':[],'routes':[],
+          'generatedAt':snapshot.get('generatedAt'),'policy':path_policy.summarize(policy_inventory()),
+          'icmp':ping_fact(ap_check())}
+    try:
+        current={v['id']:v for v in telemetry()['devices']}
+        diagnostic=coverage()
+    except (OSError,ValueError,KeyError,TypeError):
+        current={}
+        diagnostic={}
+    info['management']=management_observations(current.values(),now=now)
+    for item in diagnostic.get('devices',[]):
+        if item.get('retained') or not fresh(item.get('seenAt')):
+            continue
+        for port in item.get('optics',[]):
+            if port.get('port') and (port.get('rx') is not None or port.get('tx') is not None):
+                info['optics'].append(dict(port,deviceId=item['id'],seenAt=item['seenAt']))
+    for key in ('coverage','routeStatus'):
+        for item in snapshot.get(key,[]):
+            device=current.get(item['id'],{})
+            if not item.get('seriesKey') or item['seriesKey']!=device.get('seriesKey') or not fresh(item.get('seenAt'),3900):
+                item.update(status='deferred',ports=[],count=0,vlans=None,vlanCount=None,rootId=None,rootPort=None,rootCost=None,rootIndex=None)
+            info[key].append(item)
+    for d in info['routeStatus']:
+        nets=d.pop('networks',{})
+        if d['status']!='deferred' and fresh(nets.get('at'),3900):
+            for n in nets.get('rows',[]):
+                info['gateways'].append(dict(n,scope=d['scope'],deviceId=d['id'],seenAt=nets['at']))
+    eligible={d['id'] for d in info['routeStatus'] if d['status'] in ('complete','partial')}
+    info['routes']=[v for v in snapshot.get('routes',[]) if v['deviceId'] in eligible and fresh(v.get('seenAt'),3900)]
+    if native.get('attempt',{}).get('status') in ('completed','partial') and fresh(native.get('finishedAt'),3900):
+        for gw in native.get('gateways',[]):
+            nets=gw.get('networks',{})
+            if fresh(nets.get('at'),3900):
+                for v in nets.get('rows',[]):
+                    info['gateways'].append(dict(v,scope=gw.get('scope'),deviceId=gw['id'],seenAt=nets['at']))
+        for edge in native.get('edges',[]):
+            if (edge.get('kind')!='fdb' or not edge.get('candidate') or not edge.get('current')
+                    or not edge.get('vlan') or not fresh(edge.get('seenAt'),3900)):
+                continue
+            n=nodes.get(edge['b'],{})
+            if n and not n.get('identityConflict') and n.get('scope'):
+                info['endpoints'].append(dict(scope=n['scope'],vlan=edge['vlan'],name=n['name'],ip=n.get('address'),
+                     deviceId=edge['a'],port=edge.get('aPort'),source='登记外设',seenAt=edge['seenAt']))
+    for c in wireless.get('controllers',[]):
+        scope=nodes.get(c['id'],{}).get('scope')
+        if not scope or not fresh(c.get('seenAt')) or c.get('retained'):
+            continue
+        for s in c.get('stations',[]):
+            if s.get('associated') is True and not s.get('retained') and s.get('vlan') and fresh(s.get('seenAt')):
+                info['endpoints'].append(dict(scope=scope,vlan=int(s['vlan']),mac=s.get('mac'),ip=s.get('ip'),
+                    name=s.get('apName'),ssid=s.get('ssid'),apName=s.get('apName'),source='无线关联',
+                    deviceId=c['id'],seenAt=s['seenAt']))
+    feed=access_feed()
+    for e in feed.get('records',[]):
+        if not e.get('scope') or not e.get('vlan') or e.get('ambiguous') or not fresh(e.get('at')):
+            continue
+        ips={claim['ip'] for claim in e.get('claims',[]) if claim.get('verified') and fresh(claim.get('at'))}
+        info['endpoints'].append(dict(scope=e['scope'],vlan=e['vlan'],mac=e['mac'],ip=next(iter(ips)) if len(ips)==1 else None,
+                 deviceId=e['device'],port=e['port'],source='连续同口' if e.get('stable') else '单轮学习',seenAt=e['at']))
+    info['gateways'].sort(key=lambda g:('核心' not in (current.get(g['deviceId'],{}).get('role') or ''),g['vlan']))
+    return info
 
 
 def monitor_quality(hours):
@@ -369,6 +497,20 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_POST(self):
+        if self.path=='/api/path-policy':
+            try:
+                size=int(self.headers.get('Content-Length','0'))
+                if not 0<size<=2048 or self.headers.get('Content-Type','').split(';')[0]!='application/json':
+                    raise ValueError()
+                query=path_policy.validate_query(json.loads(self.rfile.read(size)))
+                result=path_policy.evaluate(policy_inventory(),query)
+                result['ping']=ping_fact(ap_check(),query)
+                if query.get('protocol')=='udp' and str(query.get('port'))=='161':
+                    try:result['management']=management_observations(telemetry()['devices'],query)
+                    except (OSError,ValueError,TypeError,KeyError):result['management']=None
+                return self.reply(200,result)
+            except (TypeError,ValueError,KeyError):
+                return self.reply(400,{'error':'核对条件无效，请检查协议、地址和端口'})
         if self.path!='/api/locations':
             return self.reply(404,{'error':'not found'})
         try:
@@ -393,6 +535,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(503,{'error':'接入历史尚不可读'})
 
     def do_GET(self):
+        if self.path=='/api/ap-check':
+            return self.reply(200,ap_check() or {'rows':[]})
+        if self.path=='/api/paths':
+            try:
+                return self.reply(200,paths_view())
+            except (TypeError,ValueError,OSError,KeyError):
+                return self.reply(503,{'error':'路径证据暂未就绪'})
         if self.path=='/api/quality' or self.path.startswith('/api/quality?'):
             try:
                 hours=int(parse_qs(urlparse(self.path).query).get('hours',['24'])[0])

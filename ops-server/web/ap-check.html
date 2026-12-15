@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>全校 AP Ping 报告 · 校园网络</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="shell.css" />
+    <link rel="stylesheet" href="compact.css" />
+    <link rel="stylesheet" href="ap-check.css" />
+    <script defer src="ops-model.js"></script>
+    <script defer src="shell.js"></script>
+    <script defer src="ap-check.js"></script>
+  </head>
+  <body data-page="ap-health">
+    <main id="main">
+      <header class="page-heading">
+        <div>
+          <h1>全校 AP Ping 报告</h1>
+          <p>单次检测快照 · 北京时间 · 状态以开测清单为准</p>
+        </div>
+        <div class="page-actions">
+          <a href="ap-health.html">返回 AP 接入监测</a>
+        </div>
+      </header>
+      <div id="notice" class="status" role="status">正在读取已保存的报告…</div>
+      <section id="report" hidden aria-label="AP 管理地址检测结果">
+        <div class="context">
+          <span>检测来源 <b id="source"></b></span>
+          <span>检测时段 <b id="window"></b></span>
+        </div>
+        <div
+          id="totals"
+          role="group"
+          aria-label="按当前范围内的检测结论筛选"
+        ></div>
+        <div class="toolbar">
+          <input
+            type="search"
+            id="query"
+            autocomplete="off"
+            aria-label="搜索报告"
+            placeholder="AP、IP、MAC、交换机、端口或备注"
+          />
+          <select id="controller" aria-label="控制器"></select>
+          <select id="switch" aria-label="交换机"></select>
+          <select id="verdict" aria-label="检测结论"></select>
+          <select id="order" aria-label="排序">
+            <option value="priority">异常优先</option>
+            <option value="name">按 AP 名称</option>
+            <option value="port">按交换机和端口</option>
+            <option value="first">首轮丢包率从高到低</option>
+            <option value="repeat">复测丢包率从高到低</option>
+          </select>
+          <button type="button" id="reset">重置</button>
+        </div>
+        <div class="context">
+          <b id="count" role="status"></b>
+          <span
+            >每格显示丢包率及丢包数 / 发送数，— 表示无有效数据。点击 AP
+            名称查看依据和备注。</span
+          >
+        </div>
+        <div
+          id="list"
+          class="table-wrap"
+          tabindex="0"
+          role="region"
+          aria-label="AP 检测明细"
+        >
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">AP / 控制器</th>
+                <th scope="col">管理 IP / MAC</th>
+                <th scope="col">检测结论</th>
+                <th scope="col">交换机 / 端口线索</th>
+                <th scope="col">协商 / 功率</th>
+                <th scope="col">首轮 56 B</th>
+                <th scope="col">首轮 1350 B</th>
+                <th scope="col">复测 56 B</th>
+                <th scope="col">复测 1350 B</th>
+              </tr>
+            </thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <div class="pager">
+          <button id="prev" type="button">上一页</button>
+          <span id="pages"></span>
+          <select id="limit" aria-label="每页显示数量">
+            <option value="25">每页 25 条</option>
+            <option value="50" selected>每页 50 条</option>
+            <option value="100">每页 100 条</option>
+            <option value="0">全部记录</option>
+          </select>
+          <button id="next" type="button">下一页</button>
+        </div>
+        <footer>
+          <p>
+            首轮按 56 B、1350 B 的顺序发送 ICMP 数据，每种 20
+            次。复测顺序相反，每种 30 次。单次超时 1 秒，表头标注的是数据长度。
+          </p>
+          <p>
+            离线旧地址的补测见备注，不计入在线结果。结果只反映检测时从该来源到
+            AP 管理地址的往返应答。共享路径上的丢包无法单凭本表定位到 AP
+            或末端端口。
+          </p>
+        </footer>
+      </section>
+    </main>
+    <dialog id="detail" aria-labelledby="title">
+      <header>
+        <h2 id="title"></h2>
+        <form method="dialog"><button>关闭</button></form>
+      </header>
+      <div id="evidence"></div>
+    </dialog>
+  </body>
+</html>

@@ -28,6 +28,9 @@ python -B ops-server/tests/run_all.py
 | 13 历史快照文件名 | history_paths.test.cjs |
 | 14 重复记录选取和歧义回滚 | test_retention_review.py、test_reliability.py |
 | 采集质量与链路变化 | test_quality.py、quality_view.test.cjs |
+| 物理与逻辑路径、STP、路由与接口 | test_path_evidence.py、test_paths_integration.py、paths_model.test.cjs |
+| 策略有效期、冲突、协议和单向范围 | test_path_policy.py、paths_model.test.cjs |
+| AP 报告计数、排序与筛选 | ap_check.test.cjs |
 
 只复测一组时，可在 ops-server 目录执行。
 

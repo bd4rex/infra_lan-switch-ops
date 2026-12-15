@@ -41,7 +41,7 @@ def peer_key(address):
     return hashlib.sha256(address.encode('ascii')).digest()[:16] if address else None
 
 
-def neighbors(relations, now):
+def neighbors(relations, now, controllers=()):
     """Retain only unique, current, directly observed switch-to-peer bindings."""
     if not isinstance(relations, dict) or relations.get('attempt', {}).get('status') not in ('completed', 'partial'):
         return {}
@@ -51,6 +51,18 @@ def neighbors(relations, now):
     nodes = {n['id']: n for n in relations.get('nodes', [])}
     ports = defaultdict(list)
     addresses = Counter()
+    # Locally published neighbor IDs already encode (scope, chassis subtype, MAC).
+    # Compare only registered APs. H3C APs advertise a port name instead of a port MAC.
+    from evidence import key
+    chassis = {}
+    for c in controllers:
+        scope = nodes.get(c.get('id'),{}).get('scope')
+        if not scope or c.get('retained'):
+            continue
+        for ap in c.get('aps', []):
+            hw = mac(ap.get('mac'))
+            if hw and not ap.get('retained'):
+                chassis[key('neighbor',scope,'4:'+hw)] = (scope,hw)
     for edge in relations.get('edges', []):
         at = epoch(edge.get('seenAt'))
         if (edge.get('kind') != 'lldp' or edge.get('current') is not True or
@@ -62,6 +74,12 @@ def neighbors(relations, now):
         label = name(peer.get('name'))
         labeled = remote.upper().startswith('MAC ')
         address = mac(remote[4:] if labeled else remote)
+        hit = chassis.get(edge.get('b'))
+        if hit and hit[0] == nodes.get(edge.get('a'),{}).get('scope'):
+            if address and address != hit[1]:
+                address, label = None, None
+            elif not address and not labeled:
+                address = hit[1]
         if address:
             addresses[address] += 1
         role = peer.get('role') or ''
@@ -93,7 +111,7 @@ def live_speed(port):
     return None
 
 
-def save_speed(db, devices, relations=None, now=None):
+def save_speed(db, devices, relations=None, now=None, controllers=()):
     """Join the caller's transaction. Unknown speeds and peers break continuity."""
     now = int(time.time() if now is None else now)
     db.execute('''CREATE TABLE IF NOT EXISTS port_speed(
@@ -108,7 +126,7 @@ def save_speed(db, devices, relations=None, now=None):
     db.execute('CREATE INDEX IF NOT EXISTS port_speed_evidence_expiry ON port_speed_evidence(at)')
     db.execute('DELETE FROM port_speed_evidence WHERE at < ?', (now - RETENTION,))
     db.execute('DELETE FROM port_speed WHERE at < ?', (now - RETENTION,))
-    peers = neighbors(relations, now)
+    peers = neighbors(relations, now, controllers)
     cycle = None
     if peers:
         cycle = epoch(relations.get('observedAt') or relations.get('attempt',{}).get('at')
@@ -285,7 +303,9 @@ def summarize(db, wireless, telemetry, relations, now):
     now = int(now)
     timelines, speeds = history(db, now)
     aps = [(c, ap) for c in wireless.get('controllers', []) for ap in c.get('aps', [])]
-    bindings = port_map(telemetry.get('devices', []), neighbors(relations, now), aps)
+    bindings = port_map(telemetry.get('devices', []), neighbors(relations, now, wireless.get('controllers', [])), aps)
+    evidence={(edge['a'],name(edge.get('aPort')),epoch(edge.get('seenAt'))):edge.get('b')
+              for edge in (relations or {}).get('edges',[]) if edge.get('kind')=='lldp' and edge.get('current') is True}
     rows = []
     for i, (c, ap) in enumerate(aps):
         at = ap.get('seenAt') or c.get('seenAt')
@@ -298,5 +318,7 @@ def summarize(db, wireless, telemetry, relations, now):
                    state=ap.get('state'), apCurrent=live, online=observed_online(c, ap) if live else None,
                    clients=ap.get('clients') if live else None, **transitions(timeline))
         attach(row, bindings.get(i), speeds, now)
+        if row.get('peerVerified'):
+            row['peerNodeId']=evidence.get((row.get('deviceId'),name(row.get('port')),row.get('lldpAt')))
         rows.append(row)
     return dict(generatedAt=datetime.fromtimestamp(now).astimezone().isoformat(timespec='seconds'), rows=rows)

@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "rules": [
+    {
+      "id": "example-exception",
+      "priority": 10,
+      "source": "192.0.2.64/26",
+      "destination": "198.51.100.8/32",
+      "service": "portal",
+      "protocol": "tcp",
+      "ports": [443, "8443-8445"],
+      "action": "deny",
+      "evidence": "示例变更单 A 第 1 条",
+      "observedAt": "2026-12-01T09:00:00+08:00",
+      "expiresAt": "2027-01-01T09:00:00+08:00"
+    },
+    {
+      "id": "example-general",
+      "priority": 20,
+      "source": "192.0.2.0/24",
+      "destination": "198.51.100.8/32",
+      "service": "*",
+      "protocol": "tcp",
+      "ports": [443],
+      "action": "allow",
+      "evidence": "示例变更单 A 第 2 条",
+      "observedAt": "2026-12-01T09:00:00+08:00",
+      "expiresAt": "2027-01-01T09:00:00+08:00"
+    }
+  ],
+  "confirmations": [
+    {
+      "id": "example-check",
+      "source": "192.0.2.12",
+      "destination": "198.51.100.8",
+      "service": "portal",
+      "protocol": "tcp",
+      "port": 443,
+      "result": "reachable",
+      "evidence": "示例业务验收记录 B",
+      "observedAt": "2026-12-14T14:30:00+08:00",
+      "expiresAt": "2026-12-16T14:30:00+08:00"
+    }
+  ]
+}

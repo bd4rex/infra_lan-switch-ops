@@ -141,7 +141,7 @@ def history(root, devices, wireless, relations_path=None):
                     db.execute('INSERT OR IGNORE INTO aps VALUES(?,?,?,?,?,?,?)', (c['seriesKey'],ap['id'],at,ap_health.observed_online(c,ap),ap.get('clients'),ap.get('rxBps'),ap.get('txBps')))
                     db.execute('INSERT OR REPLACE INTO series_labels VALUES(?,?,?,?,?,?)',('ap',c['seriesKey'],ap['id'],c['name'],ap['id'],at))
             space = shutil.disk_usage(root).free>5*2**30
-            ap_health.save_speed(db, devices if space else [], relations)
+            ap_health.save_speed(db, devices if space else [], relations, controllers=wireless)
             if space:
                 trends.record(db,power.samples(devices))
             cutoff = int(time.time()) - 30 * 86400
@@ -204,6 +204,7 @@ def run(config, only=None, output=None, state_dir=None):
                 if not isinstance(result['uptime'], (float, int)):
                     raise ReadError('uptime unavailable')
                 result['uptimeAt'] = now()
+                result['collectorAddress'] = getattr(reader,'local_address',None)
                 result['interfaces'], result['seenAt'] = interfaces(reader, old, result['uptime'], result['uptimeAt'])
                 expected = [spec for spec in specs if spec['profile'] in active]
                 for spec in specs:
