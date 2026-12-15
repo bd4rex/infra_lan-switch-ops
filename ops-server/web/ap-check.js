@@ -100,8 +100,14 @@
         );
       });
   }
+  function extraMiss(r) {
+    return (r.follow || []).reduce(
+      (sum, a) => sum + (a.smallMiss || 0) + (a.largeMiss || 0),
+      0,
+    );
+  }
   if (node) {
-    module.exports = { rate, worst, select, verdict, device };
+    module.exports = { rate, worst, select, verdict, device, extraMiss };
     return;
   }
 
@@ -185,7 +191,7 @@
     return `<tr>
       <td><button type="button" class="link-button" data-row="${i}">${esc(name(r))}</button><small>${text(r.controller)}</small></td>
       <td>${text(r.ip)}<small>${text(r.mac)}</small></td>
-      <td><span class="badge ${tone(v)}">${v}</span><small>${state(r)}</small></td>
+      <td><span class="badge ${tone(v)}">${v}</span><small>${state(r)}${extraMiss(r) > 0 ? " · 追加有丢包" : ""}</small></td>
       <td>${text(r.switchName || r.switchIp)}
         <small> ${r.deviceId && r.portIndex ? '<a href="power.html?device=' + encodeURIComponent(r.deviceId) + "&port=" + encodeURIComponent(r.portIndex) + '">' + text(r.port) + "</a>" : text(r.port)}</small>
         ${r.switchName && !r.portIndex ? "<small>仅上游方向 · 末端待核</small>" : ""}</td>
@@ -209,6 +215,17 @@
       ["协商速率 / 功率", speed(r.speed) + " / " + watts(r.watts)],
       ["关联依据", r.basis],
       ["报告备注", r.remark],
+      ...(r.follow || []).map((p, i) => [
+        "追加 " + (i + 1) + " · " + stamp(p.at),
+        "小包丢 " +
+          p.smallMiss +
+          "/" +
+          p.sent +
+          " · 大包丢 " +
+          p.largeMiss +
+          "/" +
+          p.sent,
+      ]),
     ];
     $("evidence").innerHTML =
       "<dl>" +
@@ -271,6 +288,55 @@
   }
   function show(report) {
     rows = report.rows;
+    const extra = rows
+      .filter((r) => r.follow?.length)
+      .sort((a, b) => extraMiss(b) - extraMiss(a));
+    if (extra.length) {
+      $("supplement").hidden = false;
+      $("followTitle").textContent =
+        "追加对照 · " +
+        stamp(report.followAt) +
+        " · " +
+        extra.length +
+        " 台中 " +
+        extra.filter((r) => extraMiss(r) > 0).length +
+        " 台有未回应 · 展开核对";
+      $("followRows").innerHTML = extra
+        .map(
+          (r, i) =>
+            '<div class="follow"><button class="link-button" data-follow="' +
+            i +
+            '">' +
+            esc(name(r)) +
+            "</button>" +
+            r.follow
+              .map(
+                (p) =>
+                  "<span><small>" +
+                  esc(stamp(p.at)) +
+                  "</small>" +
+                  [p.smallMiss, p.largeMiss]
+                    .map((v) =>
+                      v ? "<em>" + v + "/" + p.sent + "</em>" : "0/" + p.sent,
+                    )
+                    .join("　") +
+                  "</span>",
+              )
+              .join("") +
+            "<span>" +
+            text(r.switchName) +
+            " · " +
+            text(r.port) +
+            "<small>" +
+            text(r.basis) +
+            "</small></span></div>",
+        )
+        .join("");
+      $("followRows").onclick = (e) => {
+        const b = e.target.closest("[data-follow]");
+        if (b) inspect(extra[Number(b.dataset.follow)]);
+      };
+    }
     $("source").textContent = report.source || "未登记";
     $("window").textContent =
       stamp(report.startedAt) + " 至 " + stamp(report.endedAt);

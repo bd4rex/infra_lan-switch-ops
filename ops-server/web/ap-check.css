@@ -239,6 +239,43 @@
     padding: 12px;
   }
 }
+#supplement {
+  font-size: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  padding: 7px 10px;
+  border-radius: 6px;
+  margin-bottom: 7px;
+}
+#supplement summary {
+  color: var(--blue);
+  cursor: pointer;
+  font-weight: 600;
+}
+#followRows .follow {
+  display: grid;
+  grid-template-columns: 105px 1fr 1fr 1.25fr;
+  gap: 6px;
+  align-items: center;
+  padding: 6px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+#followRows .follow small {
+  color: var(--muted);
+  display: block;
+}
+#followRows .follow em {
+  font-style: normal;
+  color: var(--bad);
+  font-weight: 600;
+}
+@container check (max-width:700px) {
+  #followRows .follow {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
 @container check (max-width: 550px) {
   #report .toolbar input {
     flex-basis: 100%;
